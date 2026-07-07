@@ -1,12 +1,41 @@
 import Foundation
 
 final class AuthService: AuthServiceProtocol {
-    func login(email: String, password: String) async throws {
-        // TODO: Integrate JWT auth endpoint and secure keychain token storage.
+    private let apiClient: APIClientProtocol
+    private let authSession: AuthSession
+
+    init(apiClient: APIClientProtocol, authSession: AuthSession) {
+        self.apiClient = apiClient
+        self.authSession = authSession
     }
 
-    func loginWithFaceID() async throws {
+    /// Login with email/password. Role (executive/manager/admin) comes from backend `/me` — not chosen on UI.
+    func login(email: String, password: String) async throws -> UserProfile {
+        let tokens: TokenPairResponse = try await apiClient.post(
+            path: "auth/login",
+            body: LoginRequestBody(email: email, password: password),
+            bearerToken: nil
+        )
+
+        let profileResponse: UserProfileResponse = try await apiClient.get(
+            path: "auth/me",
+            bearerToken: tokens.accessToken
+        )
+
+        let profile = profileResponse.toUserProfile()
+        await MainActor.run {
+            authSession.applyLogin(
+                user: profile,
+                accessToken: tokens.accessToken,
+                refreshToken: tokens.refreshToken
+            )
+        }
+        return profile
+    }
+
+    func loginWithFaceID() async throws -> UserProfile {
         // TODO: Integrate LocalAuthentication + server face verification.
+        throw APIClientError.httpError(statusCode: 501)
     }
 }
 

@@ -1,35 +1,52 @@
 import SwiftUI
 
 struct AppCoordinatorView: View {
+    @EnvironmentObject private var container: AppContainer
+    @EnvironmentObject private var authSession: AuthSession
     @StateObject private var router = AppRouter()
 
     var body: some View {
         NavigationStack(path: $router.path) {
-            LoginView(viewModel: LoginViewModel())
+            rootView
                 .navigationDestination(for: AppRoute.self) { route in
-                    switch route {
-                    case .login:
-                        LoginView(viewModel: LoginViewModel())
-                    case .executiveHome:
-                        ExecutiveHomeView()
-                    case .managerDashboard:
-                        ManagerDashboardView()
-                    case .superAdminDashboard:
-                        SuperAdminDashboardView()
-                    case .customerList:
-                        CustomerListView()
-                    case .meeting:
-                        MeetingView(viewModel: MeetingViewModel())
-                    case .meetingHistory:
-                        MeetingHistoryView()
-                    case .profile:
-                        ProfileView()
-                    case .reports:
-                        ReportsView()
-                    }
+                    destination(for: route)
                 }
         }
         .environmentObject(router)
+    }
+
+    /// After login, shows role-specific home automatically. Login screen has no role selector.
+    @ViewBuilder
+    private var rootView: some View {
+        if let user = authSession.currentUser {
+            destination(for: user.role.homeRoute)
+        } else {
+            LoginView(viewModel: LoginViewModel(authService: container.authService))
+        }
+    }
+
+    @ViewBuilder
+    private func destination(for route: AppRoute) -> some View {
+        switch route {
+        case .login:
+            LoginView(viewModel: LoginViewModel(authService: container.authService))
+        case .executiveHome:
+            ExecutiveHomeView()
+        case .managerDashboard:
+            ManagerDashboardView()
+        case .superAdminDashboard:
+            SuperAdminDashboardView()
+        case .customerList:
+            CustomerListView()
+        case .meeting:
+            MeetingView(viewModel: MeetingViewModel())
+        case .meetingHistory:
+            MeetingHistoryView()
+        case .profile:
+            ProfileView()
+        case .reports:
+            ReportsView()
+        }
     }
 }
 

@@ -11,3 +11,14 @@ enum AppRoute: Hashable {
     case profile
     case reports
 }
+
+extension UserRole {
+    /// Resolved automatically after login from backend `/me` — never selected on login UI.
+    var homeRoute: AppRoute {
+        switch self {
+        case .executive: return .executiveHome
+        case .manager: return .managerDashboard
+        case .superAdmin: return .superAdminDashboard
+        }
+    }
+}

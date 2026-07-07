@@ -8,6 +8,7 @@ struct GeonexisVLCCApp: App {
         WindowGroup {
             AppCoordinatorView()
                 .environmentObject(appContainer)
+                .environmentObject(appContainer.authSession)
         }
     }
 }

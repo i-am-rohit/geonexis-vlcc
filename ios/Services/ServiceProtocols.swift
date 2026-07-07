@@ -1,8 +1,8 @@
 import Foundation
 
 protocol AuthServiceProtocol {
-    func login(email: String, password: String) async throws
-    func loginWithFaceID() async throws
+    func login(email: String, password: String) async throws -> UserProfile
+    func loginWithFaceID() async throws -> UserProfile
 }
 
 protocol MeetingServiceProtocol {

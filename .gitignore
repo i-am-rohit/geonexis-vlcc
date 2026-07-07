@@ -19,6 +19,12 @@ venv/
 
 # Logs
 *.log
+backend/logs/*
+!backend/logs/.gitkeep
+
+# Uploads
+backend/uploads/*
+!backend/uploads/.gitkeep
 
 # PostgreSQL
 *.sql

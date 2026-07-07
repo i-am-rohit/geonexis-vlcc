@@ -65,62 +65,43 @@ This repository contains **production-oriented architecture scaffolding** with p
 
 ## iOS Architecture
 
-### Pattern: MVVM + Coordinator + Dependency Injection
+### Updated Project Layout
 
 ```
-ios/
-├── GeonexisVLCCApp.swift          # App entry point
-├── Application/
-│   ├── AppContainer.swift         # DI container — injects all services
-│   ├── AppCoordinatorView.swift   # Root navigation coordinator
-│   └── AppRoute.swift             # Typed route enum
-├── DesignSystem/
-│   └── AppTheme.swift             # Colors, typography, spacing tokens
-├── Components/
-│   ├── PrimaryButton.swift        # Reusable button
-│   └── RoundedCard.swift          # Reusable card container
-├── Models/
-│   └── UserModels.swift           # Domain models (UserProfile, UserRole)
-├── ViewModels/
-│   ├── AuthViewModels.swift       # LoginViewModel
-│   └── MeetingViewModel.swift     # Live STT + meeting state
-├── Services/
-│   ├── ServiceProtocols.swift     # Protocol contracts
-│   ├── DefaultServices.swift      # Default implementations
-│   ├── AI/ExecutiveAIService.swift
-│   ├── Speech/SpeechRecognitionService.swift
-│   └── Translation/TranslationService.swift
-├── Networking/
-│   └── APIClient.swift            # URLSession async wrapper
-├── Screens/
-│   ├── FeatureScreens.swift       # All role-based screen placeholders
-│   ├── Authentication/
-│   ├── Meeting/
-│   ├── Dashboard/
-│   └── Reports/
-└── Utilities/
-    └── Logger.swift
+geonexis/
+│
+├── backend/
+│
+├── ios/
+│   ├── GeonexisVLCC.xcodeproj
+│   ├── GeonexisVLCC/
+│   │   ├── GeonexisVLCCApp.swift
+│   │   ├── ContentView.swift
+│   │   ├── Assets.xcassets
+│   │   ├── Models/
+│   │   ├── ViewModels/
+│   │   ├── Services/
+│   │   ├── Screens/
+│   │   ├── Components/
+│   │   ├── Networking/
+│   │   └── Utilities/
+│   │
+│   └── Podfile
+│
+└── README.md
 ```
 
-### Navigation Flow
+### App Pattern
 
-`AppCoordinatorView` owns a `NavigationStack` driven by `AppRouter`. Routes are typed via `AppRoute` enum and resolved in `navigationDestination`. Post-login routing is role-based:
+The iOS app follows `SwiftUI + MVVM` with modular folders:
 
-- Executive → `executiveHome`
-- Manager → `managerDashboard`
-- Super Admin → `superAdminDashboard`
-
-### Dependency Injection
-
-`AppContainer` is an `ObservableObject` injected at the app root via `.environmentObject()`. All services are protocol-backed and swappable for testing:
-
-```swift
-AppContainer
-├── authService: AuthServiceProtocol
-├── meetingService: MeetingServiceProtocol
-├── aiService: AIServiceProtocol
-└── locationService: LocationServiceProtocol
-```
+- `Models/` for domain/state models
+- `ViewModels/` for presentation and binding logic
+- `Services/` for app services and API orchestration
+- `Screens/` for feature UI screens
+- `Components/` for reusable UI blocks
+- `Networking/` for API client and transport code
+- `Utilities/` for shared helpers
 
 ---
 
@@ -131,34 +112,54 @@ AppContainer
 ```
 backend/
 ├── app/
-│   ├── main.py                    # FastAPI app + health check
+│   ├── main.py                    # ASGI entrypoint
+│   ├── factory.py                 # Application factory
 │   ├── core/
-│   │   ├── config.py              # Settings (DB URL, JWT secret)
-│   │   └── dependencies.py        # FastAPI DI providers
+│   │   ├── config.py              # Environment bootstrap
+│   │   ├── settings.py            # Pydantic settings
+│   │   ├── dependencies.py        # FastAPI DI providers
+│   │   └── exception_handlers.py  # Global exception handling
 │   ├── api/v1/
 │   │   ├── router.py              # Aggregates all v1 routes
-│   │   └── routes/
-│   │       ├── auth.py            # POST /auth/login
-│   │       ├── meetings.py        # Meeting CRUD + WebSocket stream
-│   │       └── manager.py         # Dashboard + transcripts (RBAC gated)
+│   │   └── endpoints/
+│   │       ├── system.py          # Health/version endpoints
+│   │       ├── auth.py            # Auth endpoints (Phase 3)
+│   │       └── websocket.py       # WS placeholder
 │   ├── auth/
-│   │   ├── jwt.py                 # Token creation / validation
-│   │   └── dependencies.py        # get_current_user, RBAC guards
-│   ├── db/
-│   │   └── session.py             # Engine, SessionLocal, Base
+│   │   ├── jwt.py                 # JWT access/refresh token utilities
+│   │   ├── password.py            # bcrypt hashing
+│   │   ├── permissions.py         # RBAC role/permission map
+│   │   └── dependencies.py        # current user + role guards
+│   ├── database/
+│   │   ├── session.py             # Engine, SessionLocal, Base, get_db
+│   │   ├── init_db.py             # Database health/init helpers
+│   │   └── seed.py                # Initial seed users
+│   ├── middleware/
+│   │   └── __init__.py            # Request/CORS/Compression middleware
 │   ├── models/
-│   │   └── entities.py            # All SQLAlchemy ORM models
+│   │   ├── mixins.py              # UUID/Timestamp/SoftDelete mixins
+│   │   └── entities.py            # Phase 3 domain models
+│   ├── repositories/
+│   │   ├── base.py                # Generic repository pattern
+│   │   ├── user_repository.py
+│   │   ├── customer_repository.py
+│   │   └── meeting_repository.py
 │   ├── schemas/
-│   │   └── auth.py                # Pydantic request/response schemas
+│   │   ├── base.py
+│   │   └── auth.py
 │   └── services/
-│       ├── ai_pipeline.py         # Orchestrates STT → translate → summarize
-│       ├── meeting_service.py     # Meeting lifecycle domain logic
-│       ├── speech/faster_whisper_service.py
-│       ├── translation/translation_service.py
-│       ├── security/face_auth_service.py
-│       ├── reports/report_service.py
-│       └── websocket/connection_manager.py
-├── alembic/                       # Database migrations
+│       ├── authentication_service.py
+│       ├── user_service.py
+│       ├── customer_service.py
+│       └── meeting_service.py     # Placeholder for Phase 4
+├── alembic/
+│   ├── env.py
+│   └── versions/                  # Initial Phase 3 migration
+├── tests/
+├── logs/
+├── uploads/
+├── prompts/
+├── .env.example
 └── requirements.txt
 ```
 
@@ -167,21 +168,29 @@ backend/
 | Method | Path | Access | Description |
 |--------|------|--------|-------------|
 | `GET` | `/health` | Public | Health check |
+| `GET` | `/api/v1/health` | Public | API health + DB status |
+| `GET` | `/api/v1/version` | Public | API version info |
 | `POST` | `/api/v1/auth/login` | Public | JWT login |
-| `POST` | `/api/v1/meetings/start` | Executive | Start meeting session |
-| `POST` | `/api/v1/meetings/stop` | Executive | End meeting, trigger summary |
-| `WS` | `/api/v1/meetings/stream` | Executive | Live speech-to-text stream |
-| `GET` | `/api/v1/manager/dashboard` | Manager, Super Admin | Analytics aggregates |
-| `GET` | `/api/v1/manager/transcripts` | Manager, Super Admin | Transcript list |
+| `POST` | `/api/v1/auth/logout` | Authenticated | Logout placeholder |
+| `POST` | `/api/v1/auth/refresh` | Public | Refresh access token |
+| `POST` | `/api/v1/auth/change-password` | Authenticated | Rotate password |
+| `POST` | `/api/v1/auth/face-login` | Public | Face login placeholder |
+| `GET` | `/api/v1/auth/me` | Authenticated | Current user profile |
+| `WS` | `/api/v1/ws/echo` | Public | WebSocket placeholder |
 
 ### Dependency Injection (Backend)
 
 FastAPI `Depends()` wires services per request:
 
 ```python
-get_db()              → SQLAlchemy Session
-get_ai_pipeline()     → AIPipelineService
-get_meeting_service() → MeetingDomainService(db)
+get_db()                     → SQLAlchemy Session
+get_user_repository(db)      → UserRepository
+get_customer_repository(db)  → CustomerRepository
+get_meeting_repository(db)   → MeetingRepository
+get_authentication_service(db) → AuthenticationService
+get_user_service(db)         → UserService
+get_customer_service(db)     → CustomerService
+get_meeting_service(db)      → MeetingService (placeholder)
 ```
 
 ---
@@ -190,24 +199,21 @@ get_meeting_service() → MeetingDomainService(db)
 
 | Model | Table | Key Fields |
 |-------|-------|-----------|
-| `Users` | `users` | id, full_name, email, password_hash, role, is_active |
-| `Customers` | `customers` | id, name, contact_number, address |
-| `Meetings` | `meetings` | id, executive_id, customer_id, started_at, ended_at, language_detected |
-| `CheckIns` | `check_ins` | id, executive_id, check_in_at, check_out_at, latitude, longitude |
-| `Transcript` | `transcript` | id, meeting_id, content, translated_content |
-| `Summary` | `summary` | id, meeting_id, summary_text, mom, action_items, sentiment, follow_up_suggestions |
-| `Notifications` | `notifications` | id, user_id, title, body, is_read |
-| `Settings` | `settings` | id, user_id, key, value |
+| `User` | `users` | employee_id, full_name, email, password_hash, role, manager_id, is_active |
+| `Customer` | `customers` | customer_code, name, contact fields, assigned_executive_id |
+| `Meeting` | `meetings` | executive_id, customer_id, meeting_date, status, language |
+| `Transcript` | `transcripts` | meeting_id, transcript_text, language, translated_text |
+| `Summary` | `summaries` | meeting_id, summary, mom, action_items, sentiment, follow_up |
+| `CheckIn` | `checkins` | executive_id, checkin_time, checkout_time, latitude, longitude |
 
 ### Relationships
 
 ```
-Users ──< Meetings >── Customers
-Meetings ── Transcript (1:1)
-Meetings ── Summary (1:1)
-Users ──< CheckIns
-Users ──< Notifications
-Users ──< Settings
+User (manager) ──< User (team members)
+User ──< Meeting >── Customer
+Meeting ── Transcript (1:1)
+Meeting ── Summary (1:1)
+User ──< CheckIn
 ```
 
 ---

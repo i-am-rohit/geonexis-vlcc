@@ -1,385 +1,355 @@
 // !$*UTF8*$!
 {
 	archiveVersion = 1;
-	classes = { };
-	objectVersion = 56;
+	classes = {
+	};
+	objectVersion = 71;
 	objects = {
 
 /* Begin PBXBuildFile section */
-		306644D872184BA08CA57853 /* GeonexisVLCCApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC194182E6E04A2481A616C3 /* GeonexisVLCCApp.swift */; };
-		788FF5CD41D349DF8651C0FA /* AppContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE105CFD4B41474D95228A8E /* AppContainer.swift */; };
-		56FE7D55803F49E6BA6A2F7F /* AppCoordinatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A682F8D9A84B7C83562645 /* AppCoordinatorView.swift */; };
-		BD2EFFD9C33044058F4F0430 /* AppRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2AF953C904F4619A725C5DC /* AppRoute.swift */; };
-		85ABD688B80F47D8859F5AB6 /* PrimaryButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11FCACB1654B4824B7C47094 /* PrimaryButton.swift */; };
-		D0C50FD19DC940BAA4FBEA5A /* RoundedCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2640F67BD7D48D6BD05A418 /* RoundedCard.swift */; };
-		34B851928A4C46C38FBD4B40 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24464C424EA84820A8F44828 /* AppTheme.swift */; };
-		9BF053D026C14FD3AD4BBCA3 /* UserModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DB80BF3C0A5496181AF710F /* UserModels.swift */; };
-		67708D03DF494BE2AFFABE50 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DE41AEFC16B47188E05C24E /* APIClient.swift */; };
-		00B4EC718AAA4CE7A9E13DAE /* AuthenticationScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ED2E656D37D41BF92E89AAC /* AuthenticationScreens.swift */; };
-		BA13142308E24C68A8E01E27 /* DashboardScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3C198C641B7467E99553A56 /* DashboardScreens.swift */; };
-		3A48DFA0836243D5A9CC7524 /* FeatureScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61EB98254B88401BA624D0D7 /* FeatureScreens.swift */; };
-		88857A1CE78C4DC49BBFA44E /* MeetingModuleScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB93CDFCC9F843D182D4D8C8 /* MeetingModuleScreens.swift */; };
-		24DFF55113F147889BCDD002 /* ReportsScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C955E56C4B4ED2814866F0 /* ReportsScreens.swift */; };
-		007ED98FCDD545638DBE99D7 /* ExecutiveAIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 150845A8A4A3475080F4D190 /* ExecutiveAIService.swift */; };
-		1F71FAA8A357425BBE7B4012 /* DefaultServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DB2E91244634FCB954AA15D /* DefaultServices.swift */; };
-		57DFAFBB15BB4CE1840A67D2 /* ServiceProtocols.swift in Sources */ = {isa = PBXBuildFile; fileRef = 340D66B75A6442D6A6E55E6A /* ServiceProtocols.swift */; };
-		3D8C6EB6B75F4DCC87A7CEBE /* SpeechRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65F69D13CCE34B6CA72A19C8 /* SpeechRecognitionService.swift */; };
-		F1D0F1F78A844449BAB19C46 /* TranslationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E8E771E76B5421C8A014846 /* TranslationService.swift */; };
-		65382A8334154FC1879D7388 /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40897C569C274C19B55CE05F /* Logger.swift */; };
-		3EE4EDED6B5B410CBCC35397 /* AuthViewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76E189727E2E4CF3A95B8907 /* AuthViewModels.swift */; };
-		E4744D6B60754DFA9D9035D5 /* MeetingViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85907B40AE5B45118E80831C /* MeetingViewModel.swift */; };
-		9FB010650CE14335912FC532 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3121C864561E455099C941BA /* Assets.xcassets */; };
-		5F25480EA959439B8C62153A /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 0475C71AF81545A0B911BE85 /* LaunchScreen.storyboard */; };
+		1167AC7395D2E00F81A820E9 /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = F46D549BF4009AC9EF30AB79 /* Logger.swift */; };
+		157BE6BD3EA1EA560B06DA77 /* UserModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA90A661FC4E91404686C9A2 /* UserModels.swift */; };
+		1CCF0A7BD9F8799BE8F1FC74 /* MeetingViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BDB92C701B04EE5B540DB48 /* MeetingViewModel.swift */; };
+		27741B42C29C7CF98DF01D8F /* AuthenticationScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93B59E758A5CBC526CEB1C36 /* AuthenticationScreens.swift */; };
+		2C38DFC235272F0362AF2EAC /* AppContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8E4BC65C2FDC74A0A097F58 /* AppContainer.swift */; };
+		3C0FF2C3DBB127C8E6EA009D /* ReportsScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 107EA81AE0FC6CCAABF815C3 /* ReportsScreens.swift */; };
+		3E4F5CB914A54EEEE93EF784 /* DashboardScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C950889637600A7333DB96 /* DashboardScreens.swift */; };
+		49C17D2C9B1EEB86202A55AD /* AppCoordinatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB34E989ABF5D37970F07DD /* AppCoordinatorView.swift */; };
+		4B8F422A3051BB6700392F3D /* AppRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A6DF7DF549959293FBE1764 /* AppRoute.swift */; };
+		5107ADDE5F4B4A40337BF9FE /* TranslationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96E75DF70FD988C5AC413A05 /* TranslationService.swift */; };
+		5C92DFFDD11D8FAAC3187EA1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 32BB636196F91ED59D7A4919 /* Assets.xcassets */; };
+		5D5AB75CB1EEA46BAE755658 /* ServiceProtocols.swift in Sources */ = {isa = PBXBuildFile; fileRef = C90433E97B88DD8BE12BB87B /* ServiceProtocols.swift */; };
+		66559B5D48ACC228858DBD35 /* SpeechRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29578110CEDC6873442BCD6E /* SpeechRecognitionService.swift */; };
+		6BCEE42DB2CEA9F0341E1E1E /* DefaultServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D065D430B04926CDCEF983E /* DefaultServices.swift */; };
+		838C4B048BDB72F020AF1DD0 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48FA13E5E871074305A4321A /* APIClient.swift */; };
+		8760B5FA7B817AC9374C63D5 /* ExecutiveAIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9931538625648931A2CAB10F /* ExecutiveAIService.swift */; };
+		8EFBCC967224169100678E0F /* PrimaryButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3FA6F4510557AE796037CEB /* PrimaryButton.swift */; };
+		96EC8EC0004F861CA94E2EEC /* RoundedCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A56B2AE24E6E29E20E0C045 /* RoundedCard.swift */; };
+		A6715D85B2F55902BAADA17C /* AuthViewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECDC852239E7E3882C67C98D /* AuthViewModels.swift */; };
+		B379AD97CB3433D39D83F6A7 /* MeetingModuleScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 472C93FB85C7053E13F6E720 /* MeetingModuleScreens.swift */; };
+		B7E667FAE5F000B8102E33C4 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = E655785894FDE4DCD1C610D0 /* LaunchScreen.storyboard */; };
+		BAB60B810204ABA372C4CA6E /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F0E6552BD6FDE640BF46F09 /* AppTheme.swift */; };
+		D8DD8FDCDC3AEF4275C8D8D6 /* GeonexisVLCCApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D945DD313D0C37D8C16DF3A /* GeonexisVLCCApp.swift */; };
+		F7F599074FF08BF0A5FC2683 /* FeatureScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0384E40ECB19BA2D50E2D0 /* FeatureScreens.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		DB1781DCB6844A45BDC6C06B /* GeonexisVLCC.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GeonexisVLCC.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		FC194182E6E04A2481A616C3 /* GeonexisVLCCApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeonexisVLCCApp.swift; sourceTree = "<group>"; };
-		DE105CFD4B41474D95228A8E /* AppContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppContainer.swift; sourceTree = "<group>"; };
-		A7A682F8D9A84B7C83562645 /* AppCoordinatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCoordinatorView.swift; sourceTree = "<group>"; };
-		F2AF953C904F4619A725C5DC /* AppRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRoute.swift; sourceTree = "<group>"; };
-		11FCACB1654B4824B7C47094 /* PrimaryButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimaryButton.swift; sourceTree = "<group>"; };
-		C2640F67BD7D48D6BD05A418 /* RoundedCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundedCard.swift; sourceTree = "<group>"; };
-		24464C424EA84820A8F44828 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
-		1DB80BF3C0A5496181AF710F /* UserModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserModels.swift; sourceTree = "<group>"; };
-		2DE41AEFC16B47188E05C24E /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
-		61EB98254B88401BA624D0D7 /* FeatureScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureScreens.swift; sourceTree = "<group>"; };
-		2ED2E656D37D41BF92E89AAC /* AuthenticationScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthenticationScreens.swift; sourceTree = "<group>"; };
-		D3C198C641B7467E99553A56 /* DashboardScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardScreens.swift; sourceTree = "<group>"; };
-		CB93CDFCC9F843D182D4D8C8 /* MeetingModuleScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingModuleScreens.swift; sourceTree = "<group>"; };
-		E5C955E56C4B4ED2814866F0 /* ReportsScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportsScreens.swift; sourceTree = "<group>"; };
-		4DB2E91244634FCB954AA15D /* DefaultServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultServices.swift; sourceTree = "<group>"; };
-		340D66B75A6442D6A6E55E6A /* ServiceProtocols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceProtocols.swift; sourceTree = "<group>"; };
-		150845A8A4A3475080F4D190 /* ExecutiveAIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExecutiveAIService.swift; sourceTree = "<group>"; };
-		65F69D13CCE34B6CA72A19C8 /* SpeechRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognitionService.swift; sourceTree = "<group>"; };
-		6E8E771E76B5421C8A014846 /* TranslationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationService.swift; sourceTree = "<group>"; };
-		40897C569C274C19B55CE05F /* Logger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logger.swift; sourceTree = "<group>"; };
-		76E189727E2E4CF3A95B8907 /* AuthViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthViewModels.swift; sourceTree = "<group>"; };
-		85907B40AE5B45118E80831C /* MeetingViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingViewModel.swift; sourceTree = "<group>"; };
-		AC38B21622974699A5E04843 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		3121C864561E455099C941BA /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		0475C71AF81545A0B911BE85 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
-
-		A1DEBUG00000000000000001 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
-		A1RELEASE000000000000001 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
-		A1ENTFILE000000000000001 /* GeonexisVLCC.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GeonexisVLCC.entitlements; sourceTree = "<group>"; };
+		107EA81AE0FC6CCAABF815C3 /* ReportsScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReportsScreens.swift; path = ReportsScreens.swift; sourceTree = "<group>"; };
+		29578110CEDC6873442BCD6E /* SpeechRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SpeechRecognitionService.swift; path = SpeechRecognitionService.swift; sourceTree = "<group>"; };
+		2A6DF7DF549959293FBE1764 /* AppRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppRoute.swift; path = AppRoute.swift; sourceTree = "<group>"; };
+		2BB34E989ABF5D37970F07DD /* AppCoordinatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppCoordinatorView.swift; path = AppCoordinatorView.swift; sourceTree = "<group>"; };
+		32BB636196F91ED59D7A4919 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		472C93FB85C7053E13F6E720 /* MeetingModuleScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MeetingModuleScreens.swift; path = MeetingModuleScreens.swift; sourceTree = "<group>"; };
+		48FA13E5E871074305A4321A /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = APIClient.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		4B0384E40ECB19BA2D50E2D0 /* FeatureScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FeatureScreens.swift; path = FeatureScreens.swift; sourceTree = "<group>"; };
+		5F0E6552BD6FDE640BF46F09 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppTheme.swift; path = AppTheme.swift; sourceTree = "<group>"; };
+		7D065D430B04926CDCEF983E /* DefaultServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DefaultServices.swift; path = DefaultServices.swift; sourceTree = "<group>"; };
+		7D945DD313D0C37D8C16DF3A /* GeonexisVLCCApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeonexisVLCCApp.swift; sourceTree = "<group>"; };
+		8A56B2AE24E6E29E20E0C045 /* RoundedCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RoundedCard.swift; path = RoundedCard.swift; sourceTree = "<group>"; };
+		93B59E758A5CBC526CEB1C36 /* AuthenticationScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AuthenticationScreens.swift; path = AuthenticationScreens.swift; sourceTree = "<group>"; };
+		96E75DF70FD988C5AC413A05 /* TranslationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TranslationService.swift; path = TranslationService.swift; sourceTree = "<group>"; };
+		9931538625648931A2CAB10F /* ExecutiveAIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ExecutiveAIService.swift; path = ExecutiveAIService.swift; sourceTree = "<group>"; };
+		9BDB92C701B04EE5B540DB48 /* MeetingViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MeetingViewModel.swift; path = MeetingViewModel.swift; sourceTree = "<group>"; };
+		BA90A661FC4E91404686C9A2 /* UserModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = UserModels.swift; path = UserModels.swift; sourceTree = "<group>"; };
+		C1C950889637600A7333DB96 /* DashboardScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DashboardScreens.swift; path = DashboardScreens.swift; sourceTree = "<group>"; };
+		C90433E97B88DD8BE12BB87B /* ServiceProtocols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ServiceProtocols.swift; path = ServiceProtocols.swift; sourceTree = "<group>"; };
+		CAF9B6B99962BF5C22648242 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		D2A57DC1D883FD21FB995169 /* GeonexisVLCC.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GeonexisVLCC.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D8E4BC65C2FDC74A0A097F58 /* AppContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppContainer.swift; path = AppContainer.swift; sourceTree = "<group>"; };
+		E655785894FDE4DCD1C610D0 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		ECDC852239E7E3882C67C98D /* AuthViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AuthViewModels.swift; path = AuthViewModels.swift; sourceTree = "<group>"; };
+		F3FA6F4510557AE796037CEB /* PrimaryButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PrimaryButton.swift; path = PrimaryButton.swift; sourceTree = "<group>"; };
+		F46D549BF4009AC9EF30AB79 /* Logger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Logger.swift; path = Logger.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		DCBBE954CAAC405EA3141D33 /* Frameworks */ = {
+		76466C8526A136FB4305AC9E /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = ( );
+			files = (
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		904F78AC76B849AC9A6CEFED = {
+		0A883618C85C071DF8FF6A8E /* Dashboard */ = {
 			isa = PBXGroup;
 			children = (
-				FC194182E6E04A2481A616C3 /* GeonexisVLCCApp.swift */,
-				50BFFED10F784E469EDCE9EF /* Application */,
-				278C444B47F44C7CBCF4D31E /* Components */,
-				FFC8F7E22688496FA1C57E56 /* DesignSystem */,
-				BD00E8B51B9746BDA759D2BD /* Models */,
-				498882CB1A9D45CFAF5A8DDE /* Networking */,
-				7991F2914CD0462B97640261 /* Screens */,
-				DBEE081DB98D410A9A502750 /* Services */,
-				B9760372641A422F87A507DC /* Utilities */,
-				5AEBFD9A20E946CA9641FF72 /* ViewModels */,
-				D7FDCF57AEAC4044B8380147 /* Resources */,
-				A1CONFIGGROUP000000000001 /* Config */,
-				A1ENTFILE000000000000001 /* GeonexisVLCC.entitlements */,
-				81AD99BCD4604931AC089733 /* Products */
-			);
-			sourceTree = "<group>";
-		};
-		81AD99BCD4604931AC089733 = {
-			isa = PBXGroup;
-			children = (
-				DB1781DCB6844A45BDC6C06B /* GeonexisVLCC.app */,
-			);
-			name = Products;
-			sourceTree = "<group>";
-		};
-		50BFFED10F784E469EDCE9EF = {
-			isa = PBXGroup;
-			children = (
-				DE105CFD4B41474D95228A8E /* AppContainer.swift */,
-				A7A682F8D9A84B7C83562645 /* AppCoordinatorView.swift */,
-				F2AF953C904F4619A725C5DC /* AppRoute.swift */
-			);
-			path = Application;
-			sourceTree = "<group>";
-		};
-		278C444B47F44C7CBCF4D31E = {
-			isa = PBXGroup;
-			children = (
-				11FCACB1654B4824B7C47094 /* PrimaryButton.swift */,
-				C2640F67BD7D48D6BD05A418 /* RoundedCard.swift */
-			);
-			path = Components;
-			sourceTree = "<group>";
-		};
-		FFC8F7E22688496FA1C57E56 = {
-			isa = PBXGroup;
-			children = (
-				24464C424EA84820A8F44828 /* AppTheme.swift */
-			);
-			path = DesignSystem;
-			sourceTree = "<group>";
-		};
-		BD00E8B51B9746BDA759D2BD = {
-			isa = PBXGroup;
-			children = (
-				1DB80BF3C0A5496181AF710F /* UserModels.swift */
-			);
-			path = Models;
-			sourceTree = "<group>";
-		};
-		498882CB1A9D45CFAF5A8DDE = {
-			isa = PBXGroup;
-			children = (
-				2DE41AEFC16B47188E05C24E /* APIClient.swift */
-			);
-			path = Networking;
-			sourceTree = "<group>";
-		};
-		7991F2914CD0462B97640261 = {
-			isa = PBXGroup;
-			children = (
-				61EB98254B88401BA624D0D7 /* FeatureScreens.swift */,
-				C2BF1D5D8B924040B1B41862 /* Authentication */,
-				D9538C5A90F2451DB843FD22 /* Dashboard */,
-				0620CAF0BD024F3DB31A65D7 /* Meeting */,
-				45B6A1F0A87A49AC835A3CA1 /* Reports */
-			);
-			path = Screens;
-			sourceTree = "<group>";
-		};
-		C2BF1D5D8B924040B1B41862 = {
-			isa = PBXGroup;
-			children = (
-				2ED2E656D37D41BF92E89AAC /* AuthenticationScreens.swift */
-			);
-			path = Authentication;
-			sourceTree = "<group>";
-		};
-		D9538C5A90F2451DB843FD22 = {
-			isa = PBXGroup;
-			children = (
-				D3C198C641B7467E99553A56 /* DashboardScreens.swift */
+				C1C950889637600A7333DB96 /* DashboardScreens.swift */,
 			);
 			path = Dashboard;
 			sourceTree = "<group>";
 		};
-		0620CAF0BD024F3DB31A65D7 = {
+		0EA09DE2E57BCA9745866B3F /* DesignSystem */ = {
 			isa = PBXGroup;
 			children = (
-				CB93CDFCC9F843D182D4D8C8 /* MeetingModuleScreens.swift */
+				5F0E6552BD6FDE640BF46F09 /* AppTheme.swift */,
 			);
-			path = Meeting;
+			path = DesignSystem;
 			sourceTree = "<group>";
 		};
-		45B6A1F0A87A49AC835A3CA1 = {
+		1083029D1C4AE13C2F235919 /* Translation */ = {
 			isa = PBXGroup;
 			children = (
-				E5C955E56C4B4ED2814866F0 /* ReportsScreens.swift */
-			);
-			path = Reports;
-			sourceTree = "<group>";
-		};
-		DBEE081DB98D410A9A502750 = {
-			isa = PBXGroup;
-			children = (
-				4DB2E91244634FCB954AA15D /* DefaultServices.swift */,
-				340D66B75A6442D6A6E55E6A /* ServiceProtocols.swift */,
-				6512A01F086F45F2B3A06890 /* AI */,
-				26FD9145DABC4BDAAFC47D12 /* Speech */,
-				05974A3D02FB42BDA845DF58 /* Translation */
-			);
-			path = Services;
-			sourceTree = "<group>";
-		};
-		6512A01F086F45F2B3A06890 = {
-			isa = PBXGroup;
-			children = (
-				150845A8A4A3475080F4D190 /* ExecutiveAIService.swift */
-			);
-			path = AI;
-			sourceTree = "<group>";
-		};
-		26FD9145DABC4BDAAFC47D12 = {
-			isa = PBXGroup;
-			children = (
-				65F69D13CCE34B6CA72A19C8 /* SpeechRecognitionService.swift */
-			);
-			path = Speech;
-			sourceTree = "<group>";
-		};
-		05974A3D02FB42BDA845DF58 = {
-			isa = PBXGroup;
-			children = (
-				6E8E771E76B5421C8A014846 /* TranslationService.swift */
+				96E75DF70FD988C5AC413A05 /* TranslationService.swift */,
 			);
 			path = Translation;
 			sourceTree = "<group>";
 		};
-		B9760372641A422F87A507DC = {
+		2A2921495D943933BE5E931B /* Meeting */ = {
 			isa = PBXGroup;
 			children = (
-				40897C569C274C19B55CE05F /* Logger.swift */
+				472C93FB85C7053E13F6E720 /* MeetingModuleScreens.swift */,
 			);
-			path = Utilities;
+			path = Meeting;
 			sourceTree = "<group>";
 		};
-		5AEBFD9A20E946CA9641FF72 = {
+		2DF03E102B0933E2C8577D2B /* AI */ = {
 			isa = PBXGroup;
 			children = (
-				76E189727E2E4CF3A95B8907 /* AuthViewModels.swift */,
-				85907B40AE5B45118E80831C /* MeetingViewModel.swift */
+				9931538625648931A2CAB10F /* ExecutiveAIService.swift */,
+			);
+			path = AI;
+			sourceTree = "<group>";
+		};
+		34342368ED277B3EE4C8C2D7 /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (
+				ECDC852239E7E3882C67C98D /* AuthViewModels.swift */,
+				9BDB92C701B04EE5B540DB48 /* MeetingViewModel.swift */,
 			);
 			path = ViewModels;
 			sourceTree = "<group>";
 		};
-		D7FDCF57AEAC4044B8380147 = {
+		6DD172C92B9D5AF5C9AF3DB2 /* Speech */ = {
 			isa = PBXGroup;
 			children = (
-				AC38B21622974699A5E04843 /* Info.plist */,
-				3121C864561E455099C941BA /* Assets.xcassets */,
-				0475C71AF81545A0B911BE85 /* LaunchScreen.storyboard */,
+				29578110CEDC6873442BCD6E /* SpeechRecognitionService.swift */,
+			);
+			path = Speech;
+			sourceTree = "<group>";
+		};
+		7F2B2D979124D3C0ACC3A831 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				2DF03E102B0933E2C8577D2B /* AI */,
+				6DD172C92B9D5AF5C9AF3DB2 /* Speech */,
+				1083029D1C4AE13C2F235919 /* Translation */,
+				7D065D430B04926CDCEF983E /* DefaultServices.swift */,
+				C90433E97B88DD8BE12BB87B /* ServiceProtocols.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		804A4510D06D6F5A5DC7917E /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				F3FA6F4510557AE796037CEB /* PrimaryButton.swift */,
+				8A56B2AE24E6E29E20E0C045 /* RoundedCard.swift */,
+			);
+			path = Components;
+			sourceTree = "<group>";
+		};
+		8410F5608A7907BCDA787BE4 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				BA90A661FC4E91404686C9A2 /* UserModels.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		856E6CEC41562EC53F2B5136 /* Application */ = {
+			isa = PBXGroup;
+			children = (
+				D8E4BC65C2FDC74A0A097F58 /* AppContainer.swift */,
+				2BB34E989ABF5D37970F07DD /* AppCoordinatorView.swift */,
+				2A6DF7DF549959293FBE1764 /* AppRoute.swift */,
+			);
+			path = Application;
+			sourceTree = "<group>";
+		};
+		86024CAD1E83101D97359D73 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D2A57DC1D883FD21FB995169 /* GeonexisVLCC.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A243D5F345FD0694AD77F846 /* Networking */ = {
+			isa = PBXGroup;
+			children = (
+				48FA13E5E871074305A4321A /* APIClient.swift */,
+			);
+			path = Networking;
+			sourceTree = "<group>";
+		};
+		A25DB4F4105D76CDA9079B06 /* Screens */ = {
+			isa = PBXGroup;
+			children = (
+				BEEFB2D9BECF80347E65EAA2 /* Authentication */,
+				0A883618C85C071DF8FF6A8E /* Dashboard */,
+				2A2921495D943933BE5E931B /* Meeting */,
+				EF87E77C752AF22D19302127 /* Reports */,
+				4B0384E40ECB19BA2D50E2D0 /* FeatureScreens.swift */,
+			);
+			path = Screens;
+			sourceTree = "<group>";
+		};
+		AA9D280544D7F28EE9CEBD06 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				CAF9B6B99962BF5C22648242 /* Info.plist */,
+				32BB636196F91ED59D7A4919 /* Assets.xcassets */,
+				E655785894FDE4DCD1C610D0 /* LaunchScreen.storyboard */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
 		};
-
-		A1CONFIGGROUP000000000001 = {
+		BEEFB2D9BECF80347E65EAA2 /* Authentication */ = {
 			isa = PBXGroup;
 			children = (
-				A1DEBUG00000000000000001 /* Debug.xcconfig */,
-				A1RELEASE000000000000001 /* Release.xcconfig */,
+				93B59E758A5CBC526CEB1C36 /* AuthenticationScreens.swift */,
 			);
-			path = Config;
+			path = Authentication;
+			sourceTree = "<group>";
+		};
+		E1855A48DDDED527B9016FFF /* Utilities */ = {
+			isa = PBXGroup;
+			children = (
+				F46D549BF4009AC9EF30AB79 /* Logger.swift */,
+			);
+			path = Utilities;
+			sourceTree = "<group>";
+		};
+		EF87E77C752AF22D19302127 /* Reports */ = {
+			isa = PBXGroup;
+			children = (
+				107EA81AE0FC6CCAABF815C3 /* ReportsScreens.swift */,
+			);
+			path = Reports;
+			sourceTree = "<group>";
+		};
+		FAD58DE7366495DB4650CFEF = {
+			isa = PBXGroup;
+			children = (
+				7D945DD313D0C37D8C16DF3A /* GeonexisVLCCApp.swift */,
+				856E6CEC41562EC53F2B5136 /* Application */,
+				804A4510D06D6F5A5DC7917E /* Components */,
+				0EA09DE2E57BCA9745866B3F /* DesignSystem */,
+				8410F5608A7907BCDA787BE4 /* Models */,
+				A243D5F345FD0694AD77F846 /* Networking */,
+				86024CAD1E83101D97359D73 /* Products */,
+				AA9D280544D7F28EE9CEBD06 /* Resources */,
+				A25DB4F4105D76CDA9079B06 /* Screens */,
+				7F2B2D979124D3C0ACC3A831 /* Services */,
+				E1855A48DDDED527B9016FFF /* Utilities */,
+				34342368ED277B3EE4C8C2D7 /* ViewModels */,
+			);
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		14E500BC146745B3A1FDDC8C /* GeonexisVLCC */ = {
+		42AEFBAE01D2DFD981F7DA7D /* GeonexisVLCC */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 1693179936564ED7871251D3;
+			buildConfigurationList = 43B8078AA727BE9135F7D91C /* Build configuration list for PBXNativeTarget "GeonexisVLCC" */;
 			buildPhases = (
-				FBC18786A1B6495DBE503601 /* Sources */,
-				DCBBE954CAAC405EA3141D33 /* Frameworks */,
-				8B8567F3BAE84F989296B0FB /* Resources */,
+				0F78FE532035D122ED352DBA /* Sources */,
+				76466C8526A136FB4305AC9E /* Frameworks */,
+				943E4BBD9B51C81965501BA3 /* Resources */,
 			);
-			buildRules = ( );
-			dependencies = ( );
+			buildRules = (
+			);
+			dependencies = (
+			);
 			name = GeonexisVLCC;
 			productName = GeonexisVLCC;
-			productReference = DB1781DCB6844A45BDC6C06B /* GeonexisVLCC.app */;
+			productReference = D2A57DC1D883FD21FB995169 /* GeonexisVLCC.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		39F84B4840D74EA8AB5DB124 /* Project object */ = {
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 1500;
-				LastUpgradeCheck = 1500;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
 				ORGANIZATIONNAME = Geonexis;
 				TargetAttributes = {
-					14E500BC146745B3A1FDDC8C = {
-						CreatedOnToolsVersion = 15.0;
-						DevelopmentTeam = "";
+					42AEFBAE01D2DFD981F7DA7D = {
+						CreatedOnToolsVersion = 16.0;
 						ProvisioningStyle = Automatic;
 					};
 				};
 			};
-			buildConfigurationList = D3E40BBD48424CD6B8B4D772;
-			compatibilityVersion = "Xcode 14.0";
+			buildConfigurationList = F0E5A3A488914D1AA34BF23A /* Build configuration list for PBXProject "GeonexisVLCC" */;
+			compatibilityVersion = "Xcode 16.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
-			knownRegions = ( en, Base );
-			mainGroup = 904F78AC76B849AC9A6CEFED;
-			productRefGroup = 81AD99BCD4604931AC089733;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = FAD58DE7366495DB4650CFEF;
+			productRefGroup = 86024CAD1E83101D97359D73 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = ( 14E500BC146745B3A1FDDC8C );
+			targets = (
+				42AEFBAE01D2DFD981F7DA7D /* GeonexisVLCC */,
+			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		8B8567F3BAE84F989296B0FB /* Resources */ = {
+		943E4BBD9B51C81965501BA3 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				9FB010650CE14335912FC532 /* Assets.xcassets in Resources */,
-				5F25480EA959439B8C62153A /* LaunchScreen.storyboard in Resources */,
+				5C92DFFDD11D8FAAC3187EA1 /* Assets.xcassets in Resources */,
+				B7E667FAE5F000B8102E33C4 /* LaunchScreen.storyboard in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		FBC18786A1B6495DBE503601 /* Sources */ = {
+		0F78FE532035D122ED352DBA /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				306644D872184BA08CA57853 /* GeonexisVLCCApp.swift in Sources */,
-				788FF5CD41D349DF8651C0FA /* AppContainer.swift in Sources */,
-				56FE7D55803F49E6BA6A2F7F /* AppCoordinatorView.swift in Sources */,
-				BD2EFFD9C33044058F4F0430 /* AppRoute.swift in Sources */,
-				85ABD688B80F47D8859F5AB6 /* PrimaryButton.swift in Sources */,
-				D0C50FD19DC940BAA4FBEA5A /* RoundedCard.swift in Sources */,
-				34B851928A4C46C38FBD4B40 /* AppTheme.swift in Sources */,
-				9BF053D026C14FD3AD4BBCA3 /* UserModels.swift in Sources */,
-				67708D03DF494BE2AFFABE50 /* APIClient.swift in Sources */,
-				00B4EC718AAA4CE7A9E13DAE /* AuthenticationScreens.swift in Sources */,
-				BA13142308E24C68A8E01E27 /* DashboardScreens.swift in Sources */,
-				3A48DFA0836243D5A9CC7524 /* FeatureScreens.swift in Sources */,
-				88857A1CE78C4DC49BBFA44E /* MeetingModuleScreens.swift in Sources */,
-				24DFF55113F147889BCDD002 /* ReportsScreens.swift in Sources */,
-				007ED98FCDD545638DBE99D7 /* ExecutiveAIService.swift in Sources */,
-				1F71FAA8A357425BBE7B4012 /* DefaultServices.swift in Sources */,
-				57DFAFBB15BB4CE1840A67D2 /* ServiceProtocols.swift in Sources */,
-				3D8C6EB6B75F4DCC87A7CEBE /* SpeechRecognitionService.swift in Sources */,
-				F1D0F1F78A844449BAB19C46 /* TranslationService.swift in Sources */,
-				65382A8334154FC1879D7388 /* Logger.swift in Sources */,
-				3EE4EDED6B5B410CBCC35397 /* AuthViewModels.swift in Sources */,
-				E4744D6B60754DFA9D9035D5 /* MeetingViewModel.swift in Sources */
+				2C38DFC235272F0362AF2EAC /* AppContainer.swift in Sources */,
+				49C17D2C9B1EEB86202A55AD /* AppCoordinatorView.swift in Sources */,
+				4B8F422A3051BB6700392F3D /* AppRoute.swift in Sources */,
+				8EFBCC967224169100678E0F /* PrimaryButton.swift in Sources */,
+				96EC8EC0004F861CA94E2EEC /* RoundedCard.swift in Sources */,
+				BAB60B810204ABA372C4CA6E /* AppTheme.swift in Sources */,
+				D8DD8FDCDC3AEF4275C8D8D6 /* GeonexisVLCCApp.swift in Sources */,
+				157BE6BD3EA1EA560B06DA77 /* UserModels.swift in Sources */,
+				838C4B048BDB72F020AF1DD0 /* APIClient.swift in Sources */,
+				27741B42C29C7CF98DF01D8F /* AuthenticationScreens.swift in Sources */,
+				3E4F5CB914A54EEEE93EF784 /* DashboardScreens.swift in Sources */,
+				F7F599074FF08BF0A5FC2683 /* FeatureScreens.swift in Sources */,
+				B379AD97CB3433D39D83F6A7 /* MeetingModuleScreens.swift in Sources */,
+				3C0FF2C3DBB127C8E6EA009D /* ReportsScreens.swift in Sources */,
+				8760B5FA7B817AC9374C63D5 /* ExecutiveAIService.swift in Sources */,
+				6BCEE42DB2CEA9F0341E1E1E /* DefaultServices.swift in Sources */,
+				5D5AB75CB1EEA46BAE755658 /* ServiceProtocols.swift in Sources */,
+				66559B5D48ACC228858DBD35 /* SpeechRecognitionService.swift in Sources */,
+				5107ADDE5F4B4A40337BF9FE /* TranslationService.swift in Sources */,
+				1167AC7395D2E00F81A820E9 /* Logger.swift in Sources */,
+				A6715D85B2F55902BAADA17C /* AuthViewModels.swift in Sources */,
+				1CCF0A7BD9F8799BE8F1FC74 /* MeetingViewModel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		707FB1E96D604325A2CAD73D /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				baseConfigurationReference = A1DEBUG00000000000000001 /* Debug.xcconfig */;
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				COPY_PHASE_STRIP = NO;
-				DEBUG_INFORMATION_FORMAT = dwarf;
-				ENABLE_TESTABILITY = YES;
-				GCC_DYNAMIC_NO_PIC = NO;
-				GCC_OPTIMIZATION_LEVEL = 0;
-				GCC_PREPROCESSOR_DEFINITIONS = ("DEBUG=1", "$(inherited)");
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
-				ONLY_ACTIVE_ARCH = YES;
-				SDKROOT = iphoneos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-			};
-			name = Debug;
-		};
-		DAA4911BFFEC4D408A7EC938 /* Release */ = {
+		2B645610CD3D8D67581A2E9D /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -396,99 +366,118 @@
 			};
 			name = Release;
 		};
-		BB6495FED7D0468DA2518584 /* Debug */ = {
+		638A1DC68E43C0A57EEF0228 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_OPTIMIZATION_LEVEL = 0;
-				ONLY_ACTIVE_ARCH = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = GeonexisVLCC.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = Resources/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Geonexis VLCC";
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access is required for selfie capture and face login.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID is used for secure executive authentication.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location access is required for GPS check-in and check-out.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Microphone access is required for live meeting speech recognition.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speech recognition is required for live meeting transcription.";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = (
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
 					"$(inherited)",
-					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.geonexis.vlcc;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
 			name = Debug;
 		};
-		599D053C58D44C9ABB85CB51 /* Release */ = {
+		6791BF1F1E8A3A0981023556 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				SWIFT_COMPILATION_MODE = wholemodule;
-				baseConfigurationReference = A1RELEASE000000000000001 /* Release.xcconfig */;
-
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = GeonexisVLCC.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 9MLXN4VB2K;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Geonexis VLCC";
+				INFOPLIST_KEY_CFBundleDisplayName = Geonexis;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access is required for selfie capture and face login.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID is used for secure executive authentication.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location access is required for GPS check-in and check-out.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Microphone access is required for live meeting speech recognition.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speech recognition is required for live meeting transcription.";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.geonexis.vlcc;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rohitgusain.geonexis;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
+		ADF8D10C1FBA999C12F23879 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = GeonexisVLCC.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9MLXN4VB2K;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Geonexis;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rohitgusain.geonexis;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		D3E40BBD48424CD6B8B4D772 = {
+		43B8078AA727BE9135F7D91C /* Build configuration list for PBXNativeTarget "GeonexisVLCC" */ = {
 			isa = XCConfigurationList;
-			buildConfigurations = ( 707FB1E96D604325A2CAD73D, DAA4911BFFEC4D408A7EC938 );
+			buildConfigurations = (
+				ADF8D10C1FBA999C12F23879 /* Debug */,
+				6791BF1F1E8A3A0981023556 /* Release */,
+			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		1693179936564ED7871251D3 = {
+		F0E5A3A488914D1AA34BF23A /* Build configuration list for PBXProject "GeonexisVLCC" */ = {
 			isa = XCConfigurationList;
-			buildConfigurations = ( BB6495FED7D0468DA2518584, 599D053C58D44C9ABB85CB51 );
+			buildConfigurations = (
+				638A1DC68E43C0A57EEF0228 /* Debug */,
+				2B645610CD3D8D67581A2E9D /* Release */,
+			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 	};
-	rootObject = 39F84B4840D74EA8AB5DB124;
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
 }
