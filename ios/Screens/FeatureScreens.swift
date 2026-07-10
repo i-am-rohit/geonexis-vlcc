@@ -1,4 +1,21 @@
 import SwiftUI
+import AVFoundation
+import CoreLocation
+import UIKit
+
+enum TimeOfDayGreeting {
+    static func phrase(for date: Date = Date()) -> String {
+        let hour = Calendar.current.component(.hour, from: date)
+        switch hour {
+        case 0..<12:
+            return "Good morning"
+        case 12..<17:
+            return "Good afternoon"
+        default:
+            return "Good evening"
+        }
+    }
+}
 
 // MARK: - LoginView
 /// Full-screen login screen for Geonexis.
@@ -196,6 +213,17 @@ struct LoginView: View {
             }
             .font(.system(size: layout.compact ? 14 : 16))
 
+            if let errorMessage = viewModel.errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: layout.compact ? 13 : 14, weight: .semibold))
+                    .foregroundStyle(Color(red: 1.0, green: 0.72, blue: 0.72))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Color.red.opacity(0.18))
+                    .clipShape(RoundedRectangle(cornerRadius: layout.cardRadius))
+            }
+
             // Sign In — role is detected from backend after login (no role picker on this screen).
             Button {
                 Task { await viewModel.submitLogin() }
@@ -377,20 +405,566 @@ struct LoginView: View {
     }
 }
 
-struct ExecutiveHomeView: View {
-    var body: some View {
-        List {
-            Text("GPS Check In")
-            Text("GPS Check Out")
-            Text("Selfie Capture")
-            Text("Customer List")
-            Text("Meeting")
-            Text("Live Speech To Text")
-            Text("AI Summary")
-            Text("Meeting History")
-            Text("Profile")
+@MainActor
+final class MyAttendanceViewModel: ObservableObject {
+    enum RecordLimit: Int, CaseIterable, Identifiable {
+        case ten = 10
+        case twenty = 20
+        case thirty = 30
+
+        var id: Int { rawValue }
+        var label: String { "Last \(rawValue)" }
+    }
+
+    enum DateRangePreset: String, CaseIterable, Identifiable {
+        case currentMonth = "Current Month"
+        case previousMonth = "Previous Month"
+        case custom = "Custom Range"
+
+        var id: String { rawValue }
+    }
+
+    @Published var records: [AttendanceHistoryItem] = []
+    @Published var todayRecord: AttendanceRecord?
+    @Published var isLoading = false
+    @Published var errorMessage: String?
+    @Published var recordLimit: RecordLimit = .ten
+    @Published var datePreset: DateRangePreset = .currentMonth
+    @Published var customFromDate = Calendar.current.date(
+        from: Calendar.current.dateComponents([.year, .month], from: Date())
+    ) ?? Date()
+    @Published var customToDate = Date()
+
+    private let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    func load(using attendanceService: AttendanceServiceProtocol) async {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        let range = dateRange()
+        do {
+            async let todayTask = attendanceService.getToday()
+            async let historyTask = attendanceService.getHistory(
+                limit: recordLimit.rawValue,
+                fromDate: range.from,
+                toDate: range.to
+            )
+            let (today, history) = try await (todayTask, historyTask)
+            todayRecord = today
+            records = history.filter { !Calendar.current.isDate($0.date, inSameDayAs: Date()) }
+        } catch let error as APIClientError {
+            errorMessage = error.userMessage ?? "Unable to load attendance history."
+        } catch {
+            errorMessage = "Unable to load attendance history."
         }
-        .navigationTitle("Executive")
+    }
+
+    private func dateRange() -> (from: String?, to: String?) {
+        let calendar = Calendar.current
+        let today = Date()
+
+        switch datePreset {
+        case .currentMonth:
+            let start = calendar.date(from: calendar.dateComponents([.year, .month], from: today)) ?? today
+            return (dayFormatter.string(from: start), dayFormatter.string(from: today))
+        case .previousMonth:
+            let thisMonthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: today)) ?? today
+            let previousMonthEnd = calendar.date(byAdding: .day, value: -1, to: thisMonthStart) ?? today
+            let previousMonthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: previousMonthEnd)) ?? previousMonthEnd
+            return (dayFormatter.string(from: previousMonthStart), dayFormatter.string(from: previousMonthEnd))
+        case .custom:
+            let from = min(customFromDate, customToDate)
+            let to = max(customFromDate, customToDate)
+            return (dayFormatter.string(from: from), dayFormatter.string(from: to))
+        }
+    }
+}
+
+@MainActor
+final class ExecutiveAttendanceViewModel: ObservableObject {
+    @Published var record: AttendanceRecord = AttendanceRecord(
+        status: .notCheckedIn,
+        selfieURL: nil,
+        loginTime: nil,
+        loginPlace: nil,
+        logoutTime: nil,
+        logoutPlace: nil,
+        totalWorkingSeconds: nil
+    )
+    @Published var isLoading = false
+    @Published var isCapturingSelfie = false
+    @Published var errorMessage: String?
+
+    private let attendanceService: AttendanceServiceProtocol
+    private var timer: Timer?
+    private var locationTrackTimer: Timer?
+    private var lastAutoTrackedCheckinTime: Date?
+    private let geocoder = CLGeocoder()
+    private let locationResolver = LocationResolver()
+    private var isTrackingLocation = false
+
+    init(attendanceService: AttendanceServiceProtocol) {
+        self.attendanceService = attendanceService
+    }
+
+    deinit {
+        timer?.invalidate()
+        locationTrackTimer?.invalidate()
+    }
+
+    func loadToday() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            record = try await attendanceService.getToday()
+            configureTimer()
+            configureLocationTracking()
+        } catch {
+            errorMessage = "Unable to load attendance."
+        }
+    }
+
+    func startWork(with selfie: UIImage) async {
+        guard let selfieJPEG = selfie.jpegData(compressionQuality: 0.85) else {
+            errorMessage = "Unable to process selfie image."
+            return
+        }
+
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let location = try await locationResolver.resolveCurrentLocation()
+            let address = try await reverseGeocode(location: location)
+            record = try await attendanceService.checkIn(
+                selfieJPEG: selfieJPEG,
+                latitude: location.coordinate.latitude,
+                longitude: location.coordinate.longitude,
+                address: address
+            )
+            configureTimer()
+            configureLocationTracking()
+        } catch let error as APIClientError {
+            errorMessage = error.userMessage ?? "Check-in failed. Please try again."
+        } catch {
+            errorMessage = "Check-in failed. Please allow camera/location permissions and try again."
+        }
+    }
+
+    func endWork(with selfie: UIImage) async {
+        guard let selfieJPEG = selfie.jpegData(compressionQuality: 0.85) else {
+            errorMessage = "Unable to process selfie image."
+            return
+        }
+
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let location = try await locationResolver.resolveCurrentLocation()
+            let address = try await reverseGeocode(location: location)
+            record = try await attendanceService.checkOut(
+                selfieJPEG: selfieJPEG,
+                latitude: location.coordinate.latitude,
+                longitude: location.coordinate.longitude,
+                address: address
+            )
+            configureTimer()
+            configureLocationTracking()
+        } catch let error as APIClientError {
+            errorMessage = error.userMessage ?? "Checkout failed. Please try again."
+        } catch {
+            errorMessage = "Checkout failed. Please allow camera/location permissions and try again."
+        }
+    }
+
+    private func reverseGeocode(location: CLLocation) async throws -> String {
+        let placemarks = try await geocoder.reverseGeocodeLocation(location)
+        guard let place = placemarks.first else { return "Unknown Place" }
+        let parts = [place.name, place.locality, place.administrativeArea].compactMap { $0 }
+        if parts.isEmpty { return "Unknown Place" }
+        return parts.joined(separator: ", ")
+    }
+
+    private func configureTimer() {
+        timer?.invalidate()
+        guard record.status == .checkedIn, let loginTime = record.loginTime else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let seconds = max(Int(Date().timeIntervalSince(loginTime)), 0)
+            Task { @MainActor in
+                self.record = AttendanceRecord(
+                    status: self.record.status,
+                    selfieURL: self.record.selfieURL,
+                    loginTime: self.record.loginTime,
+                    loginPlace: self.record.loginPlace,
+                    logoutTime: self.record.logoutTime,
+                    logoutPlace: self.record.logoutPlace,
+                    totalWorkingSeconds: seconds
+                )
+            }
+        }
+    }
+
+    private func configureLocationTracking() {
+        locationTrackTimer?.invalidate()
+        locationTrackTimer = nil
+        guard record.status == .checkedIn else {
+            lastAutoTrackedCheckinTime = nil
+            return
+        }
+
+        // Capture an initial route point once at the start of each check-in session.
+        if let checkinTime = record.loginTime, lastAutoTrackedCheckinTime != checkinTime {
+            lastAutoTrackedCheckinTime = checkinTime
+            Task { @MainActor [weak self] in
+                await self?.captureRoutePlace()
+            }
+        }
+
+        // Silent hourly GPS for managers — not shown to the executive.
+        locationTrackTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.captureRoutePlace()
+            }
+        }
+    }
+
+    private func captureRoutePlace() async {
+        guard record.status == .checkedIn, !isTrackingLocation else { return }
+        isTrackingLocation = true
+        defer { isTrackingLocation = false }
+        do {
+            let location = try await locationResolver.resolveCurrentLocation()
+            let address = try await reverseGeocode(location: location)
+            _ = try await attendanceService.trackLocation(
+                latitude: location.coordinate.latitude,
+                longitude: location.coordinate.longitude,
+                address: address
+            )
+        } catch {
+            // Silent — route places are manager-only.
+        }
+    }
+}
+
+struct ExecutiveHomeView: View {
+    @EnvironmentObject private var authSession: AuthSession
+    @EnvironmentObject private var container: AppContainer
+    @EnvironmentObject private var router: AppRouter
+    @State private var todayRecord: AttendanceRecord?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                executiveHeader
+
+                VStack(spacing: 12) {
+                    ForEach(ExecutiveDashboardCard.catalog) { card in
+                        Button {
+                            router.push(card.route)
+                        } label: {
+                            DashboardNavigationCard(
+                                card: card,
+                                statusLabel: statusLabel(for: card),
+                                statusColor: statusColor(for: card)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding()
+        }
+        .navigationTitle("Executive Home")
+        .withLogoutToolbar()
+        .task { await refreshTodayStatus() }
+        .onAppear { Task { await refreshTodayStatus() } }
+    }
+
+    private var executiveHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(TimeOfDayGreeting.phrase()), \(authSession.currentUser?.fullName.components(separatedBy: " ").first ?? "there")")
+                .font(.title2.bold())
+            HStack(spacing: 8) {
+                Image(systemName: "person.text.rectangle")
+                    .foregroundStyle(.secondary)
+                Text("ID: \(authSession.currentUser?.employeeId ?? "--")")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func refreshTodayStatus() async {
+        todayRecord = try? await container.attendanceService.getToday()
+    }
+
+    private func statusLabel(for card: ExecutiveDashboardCard) -> String? {
+        guard card.id == "start-work" else { return nil }
+        switch todayRecord?.status ?? .notCheckedIn {
+        case .notCheckedIn: return "Not checked in"
+        case .checkedIn: return "Checked in"
+        case .completed: return "Done"
+        }
+    }
+
+    private func statusColor(for card: ExecutiveDashboardCard) -> Color {
+        guard card.id == "start-work" else { return .secondary }
+        switch todayRecord?.status ?? .notCheckedIn {
+        case .notCheckedIn: return .orange
+        case .checkedIn: return .green
+        case .completed: return AppTheme.primary
+        }
+    }
+}
+
+final class LocationResolver: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var continuation: CheckedContinuation<CLLocation, Error>?
+    private var authorizationContinuation: CheckedContinuation<CLAuthorizationStatus, Never>?
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+    }
+
+    func resolveCurrentLocation() async throws -> CLLocation {
+        var status = manager.authorizationStatus
+        if status == .notDetermined {
+            status = await requestAuthorization()
+        }
+        if status == .denied || status == .restricted {
+            throw NSError(domain: "LocationResolver", code: 1, userInfo: [NSLocalizedDescriptionKey: "Location permission denied"])
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            self.manager.requestLocation()
+        }
+    }
+
+    private func requestAuthorization() async -> CLAuthorizationStatus {
+        await withCheckedContinuation { continuation in
+            self.authorizationContinuation = continuation
+            self.manager.requestWhenInUseAuthorization()
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager.authorizationStatus != .notDetermined else { return }
+        authorizationContinuation?.resume(returning: manager.authorizationStatus)
+        authorizationContinuation = nil
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.first else {
+            continuation?.resume(throwing: NSError(domain: "LocationResolver", code: 2, userInfo: [NSLocalizedDescriptionKey: "Location unavailable"]))
+            continuation = nil
+            return
+        }
+        continuation?.resume(returning: location)
+        continuation = nil
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        continuation?.resume(throwing: error)
+        continuation = nil
+    }
+}
+
+struct SelfieCameraView: View {
+    @Binding var image: UIImage?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Group {
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                SystemSelfieCameraPicker(image: $image, onCancel: { dismiss() })
+                    .ignoresSafeArea()
+            } else {
+                VStack(spacing: 16) {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 48))
+                        .foregroundStyle(.secondary)
+                    Text("Camera is not available on this device.")
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                    Button("Close") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding()
+            }
+        }
+        .onChange(of: image) { _, newImage in
+            if newImage != nil {
+                dismiss()
+            }
+        }
+    }
+}
+
+private struct SystemSelfieCameraPicker: UIViewControllerRepresentable {
+    @Binding var image: UIImage?
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.cameraDevice = .front
+        picker.cameraCaptureMode = .photo
+        picker.allowsEditing = true
+        picker.delegate = context.coordinator
+        picker.modalPresentationStyle = .fullScreen
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        private let parent: SystemSelfieCameraPicker
+
+        init(parent: SystemSelfieCameraPicker) {
+            self.parent = parent
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onCancel()
+        }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            if let edited = info[.editedImage] as? UIImage {
+                parent.image = edited
+            } else if let original = info[.originalImage] as? UIImage {
+                parent.image = original
+            } else {
+                parent.onCancel()
+            }
+        }
+    }
+}
+
+struct FaceEnrollmentView: View {
+    @EnvironmentObject private var container: AppContainer
+    @EnvironmentObject private var authSession: AuthSession
+    @State private var selfieImage: UIImage?
+    @State private var showSelfieCamera = false
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                Spacer(minLength: 12)
+
+                ZStack {
+                    Circle()
+                        .fill(AppTheme.primary.opacity(0.12))
+                        .frame(width: 120, height: 120)
+                    Image(systemName: "person.crop.circle.badge.checkmark")
+                        .font(.system(size: 56))
+                        .foregroundStyle(AppTheme.primary)
+                }
+
+                VStack(spacing: 8) {
+                    Text("Register Your Face")
+                        .font(.title2.bold())
+                    Text("One-time setup for attendance verification")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+
+                RoundedCard {
+                    VStack(alignment: .leading, spacing: 14) {
+                        enrollmentStep(number: 1, text: "Find good lighting and face the camera directly.")
+                        enrollmentStep(number: 2, text: "Remove sunglasses or anything covering your face.")
+                        enrollmentStep(number: 3, text: "Take a clear selfie — used for Start Work and End Work.")
+                    }
+                }
+
+                PrimaryButton(title: isSubmitting ? "Saving…" : "Take Registration Selfie") {
+                    showSelfieCamera = true
+                }
+                .disabled(isSubmitting)
+
+                if let errorMessage {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
+                Spacer(minLength: 24)
+            }
+            .padding()
+        }
+        .navigationTitle("Face Registration")
+        .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $showSelfieCamera) {
+            SelfieCameraView(image: $selfieImage)
+        }
+        .onChange(of: selfieImage) { _, image in
+            guard let image else { return }
+            Task { await submitEnrollment(image) }
+            selfieImage = nil
+        }
+    }
+
+    private func submitEnrollment(_ image: UIImage) async {
+        guard let selfieJPEG = image.jpegData(compressionQuality: 0.85) else {
+            errorMessage = "Unable to process selfie image."
+            return
+        }
+
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+
+        do {
+            _ = try await container.authService.enrollFace(selfieJPEG: selfieJPEG)
+        } catch let error as APIClientError {
+            errorMessage = error.userMessage ?? "Face registration failed."
+        } catch {
+            errorMessage = "Face registration failed. Please try again."
+        }
+    }
+
+    private func enrollmentStep(number: Int, text: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(number)")
+                .font(.caption.bold())
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(AppTheme.primary)
+                .clipShape(Circle())
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -457,31 +1031,253 @@ struct MeetingHistoryView: View {
 }
 
 struct ProfileView: View {
+    @EnvironmentObject private var authSession: AuthSession
+    @EnvironmentObject private var container: AppContainer
+    @EnvironmentObject private var router: AppRouter
+    @State private var isLoggingOut = false
+
     var body: some View {
-        Text("TODO: User profile and settings")
+        VStack(spacing: 24) {
+            if let user = authSession.currentUser {
+                VStack(spacing: 8) {
+                    Text(user.fullName)
+                        .font(.title2.bold())
+                    Text(user.email)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(user.role.displayName)
+                        .font(.caption)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(AppTheme.primary.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+            }
+
+            PrimaryButton(title: isLoggingOut ? "Logging out..." : "Logout") {
+                Task { await performLogout() }
+            }
+            .disabled(isLoggingOut)
+
+            Spacer()
+        }
+        .padding()
+        .navigationTitle("Profile")
+    }
+
+    private func performLogout() async {
+        isLoggingOut = true
+        defer { isLoggingOut = false }
+        await container.authService.logout()
+        router.reset()
     }
 }
 
 struct ManagerDashboardView: View {
+    @EnvironmentObject private var container: AppContainer
+    @EnvironmentObject private var router: AppRouter
+    @StateObject private var viewModel = ManagerDashboardViewModel()
+
     var body: some View {
         List {
-            Text("Executive List")
-            Text("Live Executive Status")
-            Text("Meeting List")
-            Text("Transcript Viewer")
-            Text("Analytics")
-            Text("Reports")
-            Text("Customer Insights")
-            Text("AI Dashboard")
+            if let errorMessage = viewModel.errorMessage {
+                Text(errorMessage)
+                    .foregroundStyle(.red)
+            }
+
+            Section("Executives") {
+                if viewModel.isLoading && viewModel.executives.isEmpty {
+                    ProgressView("Loading executives…")
+                } else if viewModel.executives.isEmpty {
+                    Text("No executives found.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(viewModel.executives) { executive in
+                        Button {
+                            router.push(.managerExecutiveTrack(executive.id))
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(executive.fullName)
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                Text("\(executive.employeeId) · \(executive.isCheckedIn ? "Checked in" : "Checked out")")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section {
+                NavigationLink("Profile") {
+                    ProfileView()
+                }
+            }
         }
         .navigationTitle("Manager Dashboard")
+        .withLogoutToolbar()
+        .task {
+            await viewModel.load(using: container.managerService)
+        }
+        .refreshable {
+            await viewModel.load(using: container.managerService)
+        }
+    }
+}
+
+@MainActor
+final class ManagerDashboardViewModel: ObservableObject {
+    @Published var executives: [ManagerExecutiveDTO] = []
+    @Published var isLoading = false
+    @Published var errorMessage: String?
+
+    func load(using managerService: ManagerServiceProtocol) async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            executives = try await managerService.listExecutives()
+            errorMessage = nil
+        } catch {
+            errorMessage = "Unable to load executives."
+        }
+    }
+}
+
+struct ManagerExecutiveTrackView: View {
+    let executiveId: UUID
+    @EnvironmentObject private var container: AppContainer
+    @StateObject private var viewModel = ManagerExecutiveTrackViewModel()
+
+    var body: some View {
+        List {
+            Section("Date Filter") {
+                DatePicker(
+                    "Activity date",
+                    selection: $viewModel.selectedDate,
+                    in: ...Date(),
+                    displayedComponents: .date
+                )
+                .onChange(of: viewModel.selectedDate) { _, _ in
+                    Task { await viewModel.loadTrack(using: container.managerService, executiveId: executiveId) }
+                }
+            }
+
+            if let errorMessage = viewModel.errorMessage {
+                Section {
+                    Text(errorMessage).foregroundStyle(.red)
+                }
+            }
+
+            if viewModel.isLoading {
+                Section {
+                    ProgressView("Loading activity…")
+                }
+            }
+
+            if let track = viewModel.track {
+                Section("Login / Logout") {
+                    LabeledContent("Login time", value: formatDateTime(track.checkins.first?.checkinTime))
+                    LabeledContent("Login place", value: track.checkins.first?.checkinPlace ?? "—")
+                    LabeledContent("Logout time", value: formatDateTime(track.checkins.first?.checkoutTime))
+                    LabeledContent("Logout place", value: track.checkins.first?.checkoutPlace ?? "—")
+                }
+
+                Section("Activity Timeline") {
+                    if track.activities.isEmpty {
+                        Text("No activity for this date.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(track.activities) { item in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.activityType.replacingOccurrences(of: "_", with: " ").capitalized)
+                                    .font(.subheadline.weight(.semibold))
+                                Text(formatDateTime(item.occurredAt))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(item.placeName ?? "No place recorded")
+                                    .font(.caption)
+                            }
+                        }
+                    }
+                }
+
+                Section("Half-Hour Places on Route") {
+                    let places = track.halfHourPlaces ?? []
+                    if places.isEmpty {
+                        Text("No half-hour places for this date.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(places.enumerated()), id: \.element.id) { index, place in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(index + 1). \(place.placeName ?? "Unknown place")")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("\(routeSourceLabel(place.source)) · \(formatDateTime(place.recordedAt))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(viewModel.track?.user.fullName ?? "Executive Track")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await viewModel.loadTrack(using: container.managerService, executiveId: executiveId)
+        }
+    }
+
+    private func formatDateTime(_ value: String?) -> String {
+        guard let value, let date = AttendanceRecord.parseDate(value) else { return "—" }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    private func routeSourceLabel(_ source: String) -> String {
+        switch source {
+        case "check_in": return "Login"
+        case "check_out": return "Logout"
+        case "track": return "Travel"
+        default: return source.capitalized
+        }
+    }
+}
+
+@MainActor
+final class ManagerExecutiveTrackViewModel: ObservableObject {
+    @Published var selectedDate = Date()
+    @Published var track: ManagerTrackDTO?
+    @Published var isLoading = false
+    @Published var errorMessage: String?
+
+    private let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    func loadTrack(using managerService: ManagerServiceProtocol, executiveId: UUID) async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let onDate = dayFormatter.string(from: selectedDate)
+            track = try await managerService.getUserTrack(userId: executiveId, onDate: onDate)
+            errorMessage = nil
+        } catch {
+            errorMessage = "Unable to load executive activity."
+        }
     }
 }
 
 struct SuperAdminDashboardView: View {
     var body: some View {
-        Text("TODO: Super Admin Controls")
-            .navigationTitle("Super Admin")
+        ManagerDashboardView()
     }
 }
 

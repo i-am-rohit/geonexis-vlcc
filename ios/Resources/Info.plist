@@ -43,7 +43,9 @@
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>NSCameraUsageDescription</key>
-    <string>Camera access is required for selfie capture and face login.</string>
+    <string>Camera access is required for selfie check-in and face login.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Photo library access is used only when camera is unavailable (e.g. Simulator).</string>
     <key>NSFaceIDUsageDescription</key>
     <string>Face ID is used for secure executive authentication.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
@@ -52,10 +54,34 @@
     <string>Microphone access is required for live meeting speech recognition.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Speech recognition is required for live meeting transcription.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Geonexis needs local network access to reach the development backend on your Mac.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_geonexis._tcp</string>
+        <string>_http._tcp</string>
+    </array>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>
         <true/>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+        <key>NSExceptionDomains</key>
+        <dict>
+            <key>localhost</key>
+            <dict>
+                <key>NSExceptionAllowsInsecureHTTPLoads</key>
+                <true/>
+                <key>NSIncludesSubdomains</key>
+                <true/>
+            </dict>
+            <key>127.0.0.1</key>
+            <dict>
+                <key>NSExceptionAllowsInsecureHTTPLoads</key>
+                <true/>
+            </dict>
+        </dict>
     </dict>
 </dict>
 </plist>

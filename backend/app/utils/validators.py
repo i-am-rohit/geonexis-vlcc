@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import re
+from typing import Annotated
 from uuid import UUID
+
+from pydantic import BeforeValidator
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_PATTERN = re.compile(r"^\+?[0-9]{10,15}$")
@@ -15,6 +18,17 @@ PASSWORD_STRONG_PATTERN = re.compile(
 def is_valid_email(value: str) -> bool:
     """Validate email format."""
     return bool(EMAIL_PATTERN.match(value.strip()))
+
+
+def parse_dev_email(value: str) -> str:
+    """Validate email syntax; allow dev domains like .local used in seed users."""
+    normalized = value.strip().lower()
+    if not is_valid_email(normalized):
+        raise ValueError("Invalid email address")
+    return normalized
+
+
+DevEmailStr = Annotated[str, BeforeValidator(parse_dev_email)]
 
 
 def normalize_phone(value: str) -> str:

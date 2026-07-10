@@ -26,3 +26,21 @@ class MeetingStatus(str, Enum):
     IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
     CANCELLED = "cancelled"
+
+
+class ActivityType(str, Enum):
+    """User activity events tracked for manager visibility."""
+
+    LOGIN = "login"
+    LOGOUT = "logout"
+    CHECK_IN = "check_in"
+    CHECK_OUT = "check_out"
+    LOCATION = "location"
+
+
+class LocationPointSource(str, Enum):
+    """How an attendance route point was captured."""
+
+    CHECK_IN = "check_in"
+    TRACK = "track"
+    CHECK_OUT = "check_out"

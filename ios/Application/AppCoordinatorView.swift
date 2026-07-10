@@ -19,7 +19,11 @@ struct AppCoordinatorView: View {
     @ViewBuilder
     private var rootView: some View {
         if let user = authSession.currentUser {
-            destination(for: user.role.homeRoute)
+            if user.role == .executive && !user.faceEnrolled {
+                FaceEnrollmentView()
+            } else {
+                destination(for: user.role.homeRoute)
+            }
         } else {
             LoginView(viewModel: LoginViewModel(authService: container.authService))
         }
@@ -32,10 +36,19 @@ struct AppCoordinatorView: View {
             LoginView(viewModel: LoginViewModel(authService: container.authService))
         case .executiveHome:
             ExecutiveHomeView()
+        case .executiveStartWork:
+            ExecutiveStartWorkView(attendanceService: container.attendanceService)
+        case .executiveMyAttendance:
+            ExecutiveMyAttendanceView()
+        case .executiveMeetings:
+            ExecutiveMeetingsView()
         case .managerDashboard:
             ManagerDashboardView()
+        case .managerExecutiveTrack(let executiveId):
+            ManagerExecutiveTrackView(executiveId: executiveId)
         case .superAdminDashboard:
-            SuperAdminDashboardView()
+            ManagerDashboardView()
+                .navigationTitle("Super Admin")
         case .customerList:
             CustomerListView()
         case .meeting:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app.api.v1.router import api_router
 from app.auth.middleware import AuthenticationMiddleware, AuthorizationMiddleware
@@ -18,6 +19,7 @@ from app.middleware import (
     setup_trusted_hosts,
 )
 from app.schemas.base import HealthResponse
+from app.services.bonjour_service import start_bonjour, stop_bonjour
 from app.utils.logger import get_logger, setup_logging
 
 logger = get_logger(__name__)
@@ -29,7 +31,9 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     logger.info("app.startup", environment=settings.app_env, version=settings.app_version)
     init_database()
+    await start_bonjour()
     yield
+    await stop_bonjour()
     logger.info("app.shutdown")
 
 
@@ -59,6 +63,7 @@ def create_app() -> FastAPI:
 
     # Routers
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+    app.mount("/uploads", StaticFiles(directory=str(settings.uploads_path)), name="uploads")
 
     @app.get("/health", response_model=HealthResponse, tags=["System"])
     async def root_health() -> HealthResponse:

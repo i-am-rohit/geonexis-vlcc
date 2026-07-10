@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.core.paths import BACKEND_ROOT
 
@@ -46,12 +46,16 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 60
     jwt_refresh_token_expire_days: int = 7
 
-    # CORS
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    # CORS — NoDecode allows comma-separated values in .env (not only JSON arrays).
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:3000"]
+    )
     cors_allow_credentials: bool = True
 
-    # Trusted hosts
-    trusted_hosts: list[str] = Field(default_factory=lambda: ["localhost", "127.0.0.1"])
+    # Trusted hosts — e.g. TRUSTED_HOSTS=localhost,127.0.0.1,192.168.1.42
+    trusted_hosts: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["localhost", "127.0.0.1"]
+    )
 
     # Logging
     log_level: str = "INFO"
@@ -69,13 +73,18 @@ class Settings(BaseSettings):
 
     @field_validator("cors_origins", "trusted_hosts", mode="before")
     @classmethod
-    def parse_comma_or_json_list(cls, value: str | list[str]) -> list[str]:
+    def parse_comma_or_json_list(cls, value: str | list[str] | None) -> list[str]:
+        if value is None:
+            return []
         if isinstance(value, list):
             return value
-        if isinstance(value, str) and value.startswith("["):
-            return json.loads(value)
         if isinstance(value, str):
-            return [item.strip() for item in value.split(",") if item.strip()]
+            stripped = value.strip()
+            if not stripped:
+                return []
+            if stripped.startswith("["):
+                return json.loads(stripped)
+            return [item.strip() for item in stripped.split(",") if item.strip()]
         return value
 
     @property

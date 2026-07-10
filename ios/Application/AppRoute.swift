@@ -3,8 +3,12 @@ import Foundation
 enum AppRoute: Hashable {
     case login
     case executiveHome
+    case executiveStartWork
+    case executiveMyAttendance
+    case executiveMeetings
     case managerDashboard
     case superAdminDashboard
+    case managerExecutiveTrack(UUID)
     case customerList
     case meeting
     case meetingHistory
@@ -13,6 +17,14 @@ enum AppRoute: Hashable {
 }
 
 extension UserRole {
+    var displayName: String {
+        switch self {
+        case .executive: return "Executive"
+        case .manager: return "Manager"
+        case .superAdmin: return "Super Admin"
+        }
+    }
+
     /// Resolved automatically after login from backend `/me` — never selected on login UI.
     var homeRoute: AppRoute {
         switch self {

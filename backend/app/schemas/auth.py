@@ -5,11 +5,13 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
+
+from app.utils.validators import DevEmailStr
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    email: DevEmailStr
     password: str = Field(min_length=8, max_length=64)
 
 
@@ -38,12 +40,19 @@ class UserProfileResponse(BaseModel):
     id: UUID
     employee_id: str
     full_name: str
-    email: EmailStr
+    email: DevEmailStr
     role: str
     department: str | None = None
     designation: str | None = None
     is_active: bool
+    face_enrolled: bool = False
     last_login: datetime | None = None
+
+
+class LoginResponse(TokenPairResponse):
+    """Login payload includes profile to avoid a second /me round trip."""
+
+    user: UserProfileResponse
 
 
 class LogoutRequest(BaseModel):

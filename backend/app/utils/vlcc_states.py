@@ -1,0 +1,25 @@
+"""VLCC operational states and union territories."""
+
+VLCC_STATES = (
+    "Andhra Pradesh",
+    "Assam",
+    "Bihar",
+    "Chandigarh (UT)",
+    "Chhattisgarh",
+    "Delhi (NCT)",
+    "Gujarat",
+    "Haryana",
+    "Jharkhand",
+    "Karnataka",
+    "Kerala",
+    "Madhya Pradesh",
+    "Maharashtra",
+    "Odisha",
+    "Punjab",
+    "Rajasthan",
+    "Tamil Nadu",
+    "Telangana",
+    "Uttar Pradesh",
+    "Uttarakhand",
+    "West Bengal",
+)

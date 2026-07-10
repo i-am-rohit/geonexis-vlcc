@@ -4,6 +4,10 @@ import SwiftUI
 struct GeonexisVLCCApp: App {
     @StateObject private var appContainer = AppContainer()
 
+    init() {
+        BackendDiscovery.shared.prewarm()
+    }
+
     var body: some Scene {
         WindowGroup {
             AppCoordinatorView()

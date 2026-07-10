@@ -22,9 +22,13 @@
 		66559B5D48ACC228858DBD35 /* SpeechRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29578110CEDC6873442BCD6E /* SpeechRecognitionService.swift */; };
 		6BCEE42DB2CEA9F0341E1E1E /* DefaultServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D065D430B04926CDCEF983E /* DefaultServices.swift */; };
 		838C4B048BDB72F020AF1DD0 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48FA13E5E871074305A4321A /* APIClient.swift */; };
+		C3D4E5F60718293A4B5C6D7E /* APIEndpoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4E5F60718293A4B5C6D7E8F /* APIEndpoints.swift */; };
+		F8091A2B3C4D5E6F708192A /* BackendDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8091A2B3C4D5E6F708192B /* BackendDiscovery.swift */; };
+		D5E6F708192A3B4C5D6E7F80 /* DevCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6F708192A3B4C5D6E7F8091 /* DevCredentials.swift */; };
 		8760B5FA7B817AC9374C63D5 /* ExecutiveAIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9931538625648931A2CAB10F /* ExecutiveAIService.swift */; };
 		8EFBCC967224169100678E0F /* PrimaryButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3FA6F4510557AE796037CEB /* PrimaryButton.swift */; };
 		96EC8EC0004F861CA94E2EEC /* RoundedCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A56B2AE24E6E29E20E0C045 /* RoundedCard.swift */; };
+		A1B2C3D4E5F60718293A4B5C /* LogoutToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C3D4E5F60718293A4B5C6D /* LogoutToolbar.swift */; };
 		A6715D85B2F55902BAADA17C /* AuthViewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECDC852239E7E3882C67C98D /* AuthViewModels.swift */; };
 		B379AD97CB3433D39D83F6A7 /* MeetingModuleScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 472C93FB85C7053E13F6E720 /* MeetingModuleScreens.swift */; };
 		B7E667FAE5F000B8102E33C4 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = E655785894FDE4DCD1C610D0 /* LaunchScreen.storyboard */; };
@@ -41,6 +45,9 @@
 		32BB636196F91ED59D7A4919 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		472C93FB85C7053E13F6E720 /* MeetingModuleScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MeetingModuleScreens.swift; path = MeetingModuleScreens.swift; sourceTree = "<group>"; };
 		48FA13E5E871074305A4321A /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = APIClient.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		D4E5F60718293A4B5C6D7E8F /* APIEndpoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = APIEndpoints.swift; path = APIEndpoints.swift; sourceTree = "<group>"; };
+		E8091A2B3C4D5E6F708192B /* BackendDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BackendDiscovery.swift; path = BackendDiscovery.swift; sourceTree = "<group>"; };
+		E6F708192A3B4C5D6E7F8091 /* DevCredentials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DevCredentials.swift; path = DevCredentials.swift; sourceTree = "<group>"; };
 		4B0384E40ECB19BA2D50E2D0 /* FeatureScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FeatureScreens.swift; path = FeatureScreens.swift; sourceTree = "<group>"; };
 		5F0E6552BD6FDE640BF46F09 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppTheme.swift; path = AppTheme.swift; sourceTree = "<group>"; };
 		7D065D430B04926CDCEF983E /* DefaultServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DefaultServices.swift; path = DefaultServices.swift; sourceTree = "<group>"; };
@@ -51,6 +58,7 @@
 		9931538625648931A2CAB10F /* ExecutiveAIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ExecutiveAIService.swift; path = ExecutiveAIService.swift; sourceTree = "<group>"; };
 		9BDB92C701B04EE5B540DB48 /* MeetingViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MeetingViewModel.swift; path = MeetingViewModel.swift; sourceTree = "<group>"; };
 		BA90A661FC4E91404686C9A2 /* UserModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = UserModels.swift; path = UserModels.swift; sourceTree = "<group>"; };
+		B2C3D4E5F60718293A4B5C6D /* LogoutToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LogoutToolbar.swift; path = LogoutToolbar.swift; sourceTree = "<group>"; };
 		C1C950889637600A7333DB96 /* DashboardScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DashboardScreens.swift; path = DashboardScreens.swift; sourceTree = "<group>"; };
 		C90433E97B88DD8BE12BB87B /* ServiceProtocols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ServiceProtocols.swift; path = ServiceProtocols.swift; sourceTree = "<group>"; };
 		CAF9B6B99962BF5C22648242 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -145,6 +153,7 @@
 		804A4510D06D6F5A5DC7917E /* Components */ = {
 			isa = PBXGroup;
 			children = (
+				B2C3D4E5F60718293A4B5C6D /* LogoutToolbar.swift */,
 				F3FA6F4510557AE796037CEB /* PrimaryButton.swift */,
 				8A56B2AE24E6E29E20E0C045 /* RoundedCard.swift */,
 			);
@@ -181,8 +190,18 @@
 			isa = PBXGroup;
 			children = (
 				48FA13E5E871074305A4321A /* APIClient.swift */,
+				D4E5F60718293A4B5C6D7E8F /* APIEndpoints.swift */,
+				E8091A2B3C4D5E6F708192B /* BackendDiscovery.swift */,
 			);
 			path = Networking;
+			sourceTree = "<group>";
+		};
+		B708192A3B4C5D6E7F8091C2 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				E6F708192A3B4C5D6E7F8091 /* DevCredentials.swift */,
+			);
+			path = Config;
 			sourceTree = "<group>";
 		};
 		A25DB4F4105D76CDA9079B06 /* Screens */ = {
@@ -237,6 +256,7 @@
 				7D945DD313D0C37D8C16DF3A /* GeonexisVLCCApp.swift */,
 				856E6CEC41562EC53F2B5136 /* Application */,
 				804A4510D06D6F5A5DC7917E /* Components */,
+				B708192A3B4C5D6E7F8091C2 /* Config */,
 				0EA09DE2E57BCA9745866B3F /* DesignSystem */,
 				8410F5608A7907BCDA787BE4 /* Models */,
 				A243D5F345FD0694AD77F846 /* Networking */,
@@ -325,11 +345,15 @@
 				49C17D2C9B1EEB86202A55AD /* AppCoordinatorView.swift in Sources */,
 				4B8F422A3051BB6700392F3D /* AppRoute.swift in Sources */,
 				8EFBCC967224169100678E0F /* PrimaryButton.swift in Sources */,
+				A1B2C3D4E5F60718293A4B5C /* LogoutToolbar.swift in Sources */,
 				96EC8EC0004F861CA94E2EEC /* RoundedCard.swift in Sources */,
 				BAB60B810204ABA372C4CA6E /* AppTheme.swift in Sources */,
 				D8DD8FDCDC3AEF4275C8D8D6 /* GeonexisVLCCApp.swift in Sources */,
 				157BE6BD3EA1EA560B06DA77 /* UserModels.swift in Sources */,
 				838C4B048BDB72F020AF1DD0 /* APIClient.swift in Sources */,
+				C3D4E5F60718293A4B5C6D7E /* APIEndpoints.swift in Sources */,
+				F8091A2B3C4D5E6F708192A /* BackendDiscovery.swift in Sources */,
+				D5E6F708192A3B4C5D6E7F80 /* DevCredentials.swift in Sources */,
 				27741B42C29C7CF98DF01D8F /* AuthenticationScreens.swift in Sources */,
 				3E4F5CB914A54EEEE93EF784 /* DashboardScreens.swift in Sources */,
 				F7F599074FF08BF0A5FC2683 /* FeatureScreens.swift in Sources */,
@@ -406,6 +430,10 @@
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Geonexis;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access is required for selfie check-in and face login.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Geonexis needs local network access to reach the development backend on your Mac.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location access is required for GPS check-in and check-out.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Photo library access is used only when camera is unavailable.";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -438,6 +466,10 @@
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Geonexis;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access is required for selfie check-in and face login.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Geonexis needs local network access to reach the development backend on your Mac.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location access is required for GPS check-in and check-out.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Photo library access is used only when camera is unavailable.";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

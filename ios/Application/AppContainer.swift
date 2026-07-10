@@ -17,6 +17,10 @@ final class AuthSession: ObservableObject {
         TokenStorage.save(accessToken: accessToken, refreshToken: refreshToken)
     }
 
+    func updateUser(_ user: UserProfile) {
+        currentUser = user
+    }
+
     func clear() {
         currentUser = nil
         accessToken = nil
@@ -40,23 +44,30 @@ enum TokenStorage {
     }
 }
 
+@MainActor
 final class AppContainer: ObservableObject {
     let authSession = AuthSession()
     let authService: AuthServiceProtocol
     let meetingService: MeetingServiceProtocol
     let aiService: AIServiceProtocol
     let locationService: LocationServiceProtocol
+    let attendanceService: AttendanceServiceProtocol
+    let managerService: ManagerServiceProtocol
 
     init(
         authService: AuthServiceProtocol? = nil,
         meetingService: MeetingServiceProtocol = MeetingService(),
         aiService: AIServiceProtocol = AIService(),
-        locationService: LocationServiceProtocol = LocationService()
+        locationService: LocationServiceProtocol = LocationService(),
+        attendanceService: AttendanceServiceProtocol? = nil,
+        managerService: ManagerServiceProtocol? = nil
     ) {
         let apiClient = APIClient()
         self.authService = authService ?? AuthService(apiClient: apiClient, authSession: authSession)
         self.meetingService = meetingService
         self.aiService = aiService
         self.locationService = locationService
+        self.attendanceService = attendanceService ?? AttendanceService(apiClient: apiClient, authSession: authSession)
+        self.managerService = managerService ?? ManagerTrackingService(apiClient: apiClient, authSession: authSession)
     }
 }

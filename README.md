@@ -15,12 +15,57 @@ This repository contains **production-oriented architecture scaffolding** with p
 | Layer | Technologies |
 |-------|-------------|
 | **iOS Client** | SwiftUI, MVVM, Combine, Async/Await, Apple Maps, AVFoundation, Vision, LocalAuthentication, URLSession, WebSocket |
+| **Web Client** | React, Vite, TypeScript (Manager portal) |
 | **Backend** | FastAPI, SQLAlchemy, PostgreSQL, JWT, WebSockets, Alembic, Pydantic |
 | **AI** | Ollama, Faster Whisper, InsightFace, Translation Service |
 
 ---
 
-## System Architecture
+```
+┌──────────────────────┐     ┌──────────────────────┐
+│  iOS App (SwiftUI)   │     │  Web Manager Portal  │
+│  Executives / Mgrs   │     │  Managers / Admins   │
+└──────────┬───────────┘     └──────────┬───────────┘
+           │         REST /api/v1        │
+           └─────────────┬───────────────┘
+                         ▼
+              ┌─────────────────────┐
+              │  FastAPI Backend    │
+              │  Auth + Manager API │
+              └──────────┬──────────┘
+                         ▼
+              ┌─────────────────────┐
+              │     PostgreSQL      │
+              └─────────────────────┘
+```
+
+Both clients share **one backend**, **one user database**, and **JWT auth**:
+
+| Client | Roles | API |
+|--------|-------|-----|
+| iOS app | Executive, Manager, Super Admin | `/api/v1/auth/*` |
+| Web app | Manager, Super Admin | `/api/v1/auth/*`, `/api/v1/manager/*` |
+
+### One-command dev stack
+
+```bash
+cp config/api.env.example config/api.env   # set GEONEXIS_API_HOST_LAN to your Mac IP
+./scripts/sync-api-config.sh               # sync iOS + web to same backend
+./scripts/start-dev.sh                     # backend :8000 + web :3000
+```
+
+| Service | URL |
+|---------|-----|
+| Backend API | http://127.0.0.1:8000/api/v1/health |
+| Web portal | http://localhost:3000 |
+| iOS Simulator | http://127.0.0.1:8000 |
+| Physical iPhone | http://\<your-mac-ip\>:8000 |
+
+Config lives in `config/api.env`. After changing your LAN IP, run `./scripts/sync-api-config.sh` again.
+
+---
+
+## System Architecture (detail)
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐

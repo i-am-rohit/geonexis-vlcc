@@ -16,6 +16,8 @@ venv/
 
 # Environment
 .env
+config/api.env
+web/.env.local
 
 # Logs
 *.log
@@ -34,3 +36,7 @@ models/
 
 # Cursor
 .cursor/
+
+# Node
+node_modules/
+web/dist/

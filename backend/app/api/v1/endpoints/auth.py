@@ -2,31 +2,35 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
 
-from app.auth.dependencies import get_current_user
-from app.core.dependencies import get_authentication_service
+from app.auth.dependencies import RequireExecutive, get_current_user
+from app.core.config import get_settings
+from app.core.dependencies import get_authentication_service, get_face_recognition_service
+from app.services.face_recognition_service import FaceRecognitionService
 from app.models.entities import User
 from app.schemas.auth import (
     ChangePasswordRequest,
     FaceLoginRequest,
     LoginRequest,
+    LoginResponse,
     LogoutRequest,
     RefreshTokenRequest,
     TokenPairResponse,
     UserProfileResponse,
 )
+from app.auth.user_profile import user_to_profile_response
 from app.schemas.base import MessageResponse
 from app.services.authentication_service import AuthenticationService
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
-@router.post("/login", response_model=TokenPairResponse)
+@router.post("/login", response_model=LoginResponse)
 async def login(
     payload: LoginRequest,
     auth_service: AuthenticationService = Depends(get_authentication_service),
-) -> TokenPairResponse:
+) -> LoginResponse:
     return auth_service.login(payload.email, payload.password)
 
 
@@ -68,14 +72,20 @@ async def face_login(
 
 @router.get("/me", response_model=UserProfileResponse)
 async def me(user: User = Depends(get_current_user)) -> UserProfileResponse:
-    return UserProfileResponse(
-        id=user.id,
-        employee_id=user.employee_id,
-        full_name=user.full_name,
-        email=user.email,
-        role=user.role,
-        department=user.department,
-        designation=user.designation,
-        is_active=user.is_active,
-        last_login=user.last_login,
+    return user_to_profile_response(user)
+
+
+@router.post("/enroll-face", response_model=UserProfileResponse)
+async def enroll_face(
+    selfie: UploadFile = File(...),
+    user: User = Depends(RequireExecutive),
+    auth_service: AuthenticationService = Depends(get_authentication_service),
+    face_service: FaceRecognitionService = Depends(get_face_recognition_service),
+) -> UserProfileResponse:
+    settings = get_settings()
+    return await auth_service.enroll_face(
+        user,
+        selfie,
+        uploads_root=settings.uploads_path,
+        face_service=face_service,
     )
