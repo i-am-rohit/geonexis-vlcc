@@ -69,8 +69,8 @@ struct LoginView: View {
         let contentScale: CGFloat
 
         init(width: CGFloat, height: CGFloat) {
-            let safeWidth = max(width, 1)
-            let safeHeight = max(height, 1)
+            let safeWidth = max(width.isFinite ? width : 1, 1)
+            let safeHeight = max(height.isFinite ? height : 1, 1)
             self.width = safeWidth
             self.height = safeHeight
             self.compact = safeHeight < 760
@@ -161,9 +161,9 @@ struct LoginView: View {
                         .frame(maxWidth: .infinity,
                                maxHeight: .infinity,
                                alignment: .bottom)
-                        .padding(.bottom, safeBottom + (layout.compact ? 2 : 4))
+                        .padding(.bottom, max(0, safeBottom) + (layout.compact ? 2 : 4))
                         .offset(y: 40)      // Move form downward
-                    
+
                 }
                 .scaleEffect(layout.contentScale, anchor: .top)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -179,7 +179,7 @@ struct LoginView: View {
             Image("geonexisLogo")
                 .resizable()
                 .scaledToFit()
-                .frame(width: layout.logoSize, height: layout.logoSize)
+                .frame(width: max(1, layout.logoSize), height: max(1, layout.logoSize))
 
             Image("textLogo")
                 .resizable()
