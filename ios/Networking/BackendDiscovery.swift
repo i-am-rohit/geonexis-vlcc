@@ -1,12 +1,14 @@
 import Foundation
 
 enum DiscoveryConfig {
-    static let browseTimeout: TimeInterval = 5
-    static let resolveTimeout: TimeInterval = 4
-    static let healthTimeout: TimeInterval = 2
+    static let browseTimeout: TimeInterval = 3
+    static let resolveTimeout: TimeInterval = 2
+    static let healthTimeout: TimeInterval = 1.5
+    static let lanProbeTimeout: TimeInterval = 1.2
     static let cacheMaxAge: TimeInterval = 600
     static let cacheKey = "geonexis.apiBaseURL"
     static let cacheUpdatedAtKey = "geonexis.apiBaseURL.updatedAt"
+    static let manualHostKey = "geonexis.apiManualHost"
 }
 
 enum BackendDiscoveryError: LocalizedError {
@@ -47,9 +49,7 @@ actor BackendDiscovery {
             return fast
         }
 
-        if !forceRefresh,
-           let stored = storedURL(),
-           await Self.healthOK(stored) {
+        if !forceRefresh, let stored = storedURL() {
             remember(stored)
             return stored
         }
@@ -73,6 +73,20 @@ actor BackendDiscovery {
     func invalidateCache() {
         cachedBaseURL = nil
         clearStoredCache()
+    }
+
+    func setManualHost(_ host: String?) {
+        let trimmed = host?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            UserDefaults.standard.removeObject(forKey: DiscoveryConfig.manualHostKey)
+        } else {
+            UserDefaults.standard.set(trimmed, forKey: DiscoveryConfig.manualHostKey)
+        }
+        invalidateCache()
+    }
+
+    nonisolated var manualHost: String? {
+        UserDefaults.standard.string(forKey: DiscoveryConfig.manualHostKey)
     }
 
     private func fastCachedURL() -> URL? {
@@ -110,9 +124,9 @@ actor BackendDiscovery {
         URL(string: "http://127.0.0.1:\(APIEndpoints.defaultPort)")!
     }
 
-    nonisolated static func healthOK(_ base: URL) async -> Bool {
+    nonisolated static func healthOK(_ base: URL, timeout: TimeInterval = DiscoveryConfig.healthTimeout) async -> Bool {
         let healthURL = base.appendingPathComponent("health")
-        var request = URLRequest(url: healthURL, timeoutInterval: DiscoveryConfig.healthTimeout)
+        var request = URLRequest(url: healthURL, timeoutInterval: timeout)
         request.httpMethod = "GET"
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
@@ -123,18 +137,38 @@ actor BackendDiscovery {
     }
 
     private func discoverBackend() async throws -> URL {
-        if let url = try? await discoverViaBonjour(), await Self.healthOK(url) {
+        if let manual = manualHost, !manual.isEmpty,
+           let url = URL(string: "http://\(manual):\(APIEndpoints.defaultPort)"),
+           await Self.healthOK(url, timeout: DiscoveryConfig.lanProbeTimeout) {
             return url
         }
 
-        for host in APIEndpoints.fallbackHosts {
-            guard let url = URL(string: "http://\(host):\(APIEndpoints.defaultPort)") else { continue }
-            if await Self.healthOK(url) {
+        return try await withThrowingTaskGroup(of: URL?.self) { group in
+            for host in APIEndpoints.discoveryHosts {
+                group.addTask {
+                    guard let url = URL(string: "http://\(host):\(APIEndpoints.defaultPort)") else {
+                        return nil
+                    }
+                    return await Self.healthOK(url, timeout: DiscoveryConfig.lanProbeTimeout) ? url : nil
+                }
+            }
+
+            group.addTask {
+                guard let url = try? await self.discoverViaBonjour(), await Self.healthOK(url) else {
+                    return nil
+                }
                 return url
             }
-        }
 
-        throw BackendDiscoveryError.notFound
+            for try await result in group {
+                if let url = result {
+                    group.cancelAll()
+                    return url
+                }
+            }
+
+            throw BackendDiscoveryError.notFound
+        }
     }
 
     private func discoverViaBonjour() async throws -> URL {

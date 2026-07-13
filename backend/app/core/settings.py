@@ -71,6 +71,18 @@ class Settings(BaseSettings):
     # WebSocket placeholder
     ws_heartbeat_interval: int = 30
 
+    # OpenAI Whisper
+    openai_api_key: str = ""
+    whisper_model: str = "whisper-1"
+    whisper_timeout_seconds: float = 120.0
+    whisper_max_upload_bytes: int = 25 * 1024 * 1024
+
+    # Ollama + Open WebUI (meeting transcript insights)
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "llama3.2"
+    ollama_timeout_seconds: float = 180.0
+    open_web_ui_url: str = "http://localhost:3000"
+
     @field_validator("cors_origins", "trusted_hosts", mode="before")
     @classmethod
     def parse_comma_or_json_list(cls, value: str | list[str] | None) -> list[str]:

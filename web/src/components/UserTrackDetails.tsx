@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { Executive, UserTrack } from "../types";
+import type { Executive, ExecutiveMeeting, MeetingInsights, UserTrack } from "../types";
 
 function formatDateTime(value?: string | null) {
   if (!value) return "—";
@@ -16,6 +16,14 @@ function activityTone(type: string) {
   if (type === "logout" || type === "check_out") return "activity-pill--out";
   if (type === "location") return "activity-pill--travel";
   return "";
+}
+
+function sentimentClass(sentiment?: string | null) {
+  const value = (sentiment ?? "neutral").toLowerCase();
+  if (value.includes("positive")) return "insights-sentiment--positive";
+  if (value.includes("negative")) return "insights-sentiment--negative";
+  if (value.includes("mixed")) return "insights-sentiment--mixed";
+  return "insights-sentiment--neutral";
 }
 
 function routeSourceLabel(source: string) {
@@ -39,6 +47,12 @@ export function UserTrackDetails({
   onExecutiveUpdated,
 }: UserTrackDetailsProps) {
   const [track, setTrack] = useState<UserTrack | null>(null);
+  const [meetings, setMeetings] = useState<ExecutiveMeeting[]>([]);
+  const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(null);
+  const [selectedTranscript, setSelectedTranscript] = useState<string | null>(null);
+  const [insights, setInsights] = useState<MeetingInsights | null>(null);
+  const [loadingTranscript, setLoadingTranscript] = useState(false);
+  const [loadingInsights, setLoadingInsights] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [closingCheckIn, setClosingCheckIn] = useState(false);
@@ -47,15 +61,52 @@ export function UserTrackDetails({
   async function loadTrack(dateValue = filterDate) {
     setLoading(true);
     setError(null);
+    setSelectedMeetingId(null);
+    setSelectedTranscript(null);
+    setInsights(null);
     try {
-      const response = await api.getUserTrack(accessToken, executive.id, dateValue);
-      setTrack(response.data);
-      setCurrentExecutive(response.data.user);
-      onExecutiveUpdated?.(response.data.user);
+      const [trackResponse, meetingsResponse] = await Promise.all([
+        api.getUserTrack(accessToken, executive.id, dateValue),
+        api.listExecutiveMeetings(accessToken, executive.id, dateValue),
+      ]);
+      setTrack(trackResponse.data);
+      setMeetings(meetingsResponse.data.meetings ?? []);
+      setCurrentExecutive(trackResponse.data.user);
+      onExecutiveUpdated?.(trackResponse.data.user);
     } catch (err) {
       setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to load tracking");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function openTranscript(meetingId: string) {
+    setSelectedMeetingId(meetingId);
+    setLoadingTranscript(true);
+    setSelectedTranscript(null);
+    setInsights(null);
+    try {
+      const response = await api.getMeetingTranscript(accessToken, meetingId);
+      setSelectedTranscript(response.data.transcript_text);
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to load transcript");
+    } finally {
+      setLoadingTranscript(false);
+    }
+  }
+
+  async function loadInsights(meetingId: string, refresh = false) {
+    setLoadingInsights(true);
+    setError(null);
+    try {
+      const response = refresh
+        ? await api.generateMeetingInsights(accessToken, meetingId, true)
+        : await api.generateMeetingInsights(accessToken, meetingId, false);
+      setInsights(response.data);
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to generate insights");
+    } finally {
+      setLoadingInsights(false);
     }
   }
 
@@ -217,6 +268,134 @@ export function UserTrackDetails({
                   </li>
                 ))}
               </ol>
+            )}
+          </section>
+
+          <section className="track-panel glass-card">
+            <h3>Meeting Transcripts</h3>
+            {meetings.length === 0 ? (
+              <p className="track-empty">No meetings recorded for this date.</p>
+            ) : (
+              <ul className="checkin-list">
+                {meetings.map((meeting) => (
+                  <li key={meeting.id} className="checkin-item">
+                    <div>
+                      <span className="checkin-label">{meeting.customer_name ?? "Customer"}</span>
+                      <strong>
+                        {meeting.start_time ?? "—"}
+                        {meeting.end_time ? ` – ${meeting.end_time}` : ""}
+                      </strong>
+                      <span className="checkin-place">Status: {meeting.status}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="ghost close-check-btn"
+                      onClick={() => void openTranscript(meeting.id)}
+                    >
+                      View transcript
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {selectedMeetingId && (
+              <div className="track-transcript-viewer">
+                <div className="track-transcript-toolbar">
+                  <h4>Transcript</h4>
+                  <div className="track-transcript-actions">
+                    <button
+                      type="button"
+                      className="btn-primary insights-btn"
+                      disabled={loadingInsights || loadingTranscript || !selectedTranscript}
+                      onClick={() => void loadInsights(selectedMeetingId, Boolean(insights))}
+                    >
+                      {loadingInsights ? "Analyzing..." : insights ? "Refresh Insights" : "Insights"}
+                    </button>
+                    {insights?.open_web_ui_url && (
+                      <a
+                        className="ghost insights-open-webui"
+                        href={insights.open_web_ui_url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open WebUI
+                      </a>
+                    )}
+                  </div>
+                </div>
+                {loadingTranscript ? (
+                  <p className="track-loading">Loading transcript...</p>
+                ) : (
+                  <pre className="track-transcript-text">{selectedTranscript ?? "No transcript available."}</pre>
+                )}
+
+                {loadingInsights && (
+                  <div className="track-insights-panel track-insights-panel--loading">
+                    <p className="track-loading">Generating AI insights with Ollama...</p>
+                  </div>
+                )}
+
+                {!loadingInsights && insights && (
+                  <div className="track-insights-panel glass-card">
+                    <div className="track-insights-header">
+                      <div>
+                        <h4>AI Insights</h4>
+                        <p className="track-insights-meta">
+                          Powered by {insights.provider ?? "Ollama"}
+                          {insights.model ? ` · ${insights.model}` : ""}
+                          {insights.cached ? " · cached" : ""}
+                        </p>
+                      </div>
+                      {insights.sentiment && (
+                        <span className={`insights-sentiment ${sentimentClass(insights.sentiment)}`}>
+                          {insights.sentiment}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="insights-block">
+                      <span className="insights-label">Summary</span>
+                      <p>{insights.summary}</p>
+                    </div>
+
+                    {insights.key_insights.length > 0 && (
+                      <div className="insights-block">
+                        <span className="insights-label">Key Insights</span>
+                        <ul className="insights-list">
+                          {insights.key_insights.map((item) => (
+                            <li key={item}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {insights.mom && (
+                      <div className="insights-block">
+                        <span className="insights-label">Minutes of Meeting</span>
+                        <pre className="insights-pre">{insights.mom}</pre>
+                      </div>
+                    )}
+
+                    {insights.action_items.length > 0 && (
+                      <div className="insights-block">
+                        <span className="insights-label">Action Items</span>
+                        <ul className="insights-list">
+                          {insights.action_items.map((item) => (
+                            <li key={item}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {insights.follow_up && (
+                      <div className="insights-block">
+                        <span className="insights-label">Follow-up</span>
+                        <p>{insights.follow_up}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </section>
         </div>

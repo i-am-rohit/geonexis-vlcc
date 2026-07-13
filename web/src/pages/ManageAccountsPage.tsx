@@ -1,11 +1,9 @@
-import type { FormEvent } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent, MouseEvent as ReactMouseEvent } from "react";
 import { api, ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { StateSelect } from "../components/StateSelect";
-import { ExecutiveTrackPage } from "./ExecutiveTrackPage";
-import { ManagerTeamPage } from "./ManagerTeamPage";
 
 import type { CreateUserPayload, Executive, UpdateUserPayload } from "../types";
 
@@ -25,7 +23,6 @@ function formatRole(role: string) {
 interface UserAccountModalProps {
   mode: "create" | "edit";
   canCreateManager: boolean;
-  managers: Executive[];
   account?: Executive;
   onClose: () => void;
   onCreate?: (payload: CreateUserPayload) => Promise<void>;
@@ -35,7 +32,6 @@ interface UserAccountModalProps {
 export function UserAccountModal({
   mode,
   canCreateManager,
-  managers,
   account,
   onClose,
   onCreate,
@@ -48,7 +44,6 @@ export function UserAccountModal({
     email: account?.email ?? "",
     password: "",
     role: (account?.role === "manager" ? "manager" : "executive") as "executive" | "manager",
-    manager_id: account?.manager_id ?? "",
     department: account?.department ?? "",
     designation: account?.designation ?? "",
     phone: account?.phone ?? "",
@@ -58,6 +53,18 @@ export function UserAccountModal({
   });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const backdropPressed = useRef(false);
+
+  function handleBackdropMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
+    backdropPressed.current = event.target === event.currentTarget;
+  }
+
+  function handleBackdropClick(event: ReactMouseEvent<HTMLDivElement>) {
+    if (event.target === event.currentTarget && backdropPressed.current) {
+      onClose();
+    }
+    backdropPressed.current = false;
+  }
 
   useEffect(() => {
     if (!account) return;
@@ -67,7 +74,6 @@ export function UserAccountModal({
       email: account.email,
       password: "",
       role: account.role === "manager" ? "manager" : "executive",
-      manager_id: account.manager_id ?? "",
       department: account.department ?? "",
       designation: account.designation ?? "",
       phone: account.phone ?? "",
@@ -95,10 +101,9 @@ export function UserAccountModal({
           phone: form.phone || undefined,
           state: form.state || undefined,
           work_location: form.work_location || undefined,
-          is_active: form.is_active,
         };
-        if (account?.role === "executive" && canCreateManager) {
-          payload.manager_id = form.manager_id || null;
+        if (form.role === "executive") {
+          payload.is_active = form.is_active;
         }
         if (form.password) payload.password = form.password;
         await onUpdate?.(payload);
@@ -109,7 +114,6 @@ export function UserAccountModal({
           email: form.email,
           password: form.password,
           role: form.role,
-          manager_id: form.role === "executive" && form.manager_id ? form.manager_id : undefined,
           department: form.department || undefined,
           designation: form.designation || undefined,
           phone: form.phone || undefined,
@@ -126,8 +130,16 @@ export function UserAccountModal({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal modal--account glass-card animate-in" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={handleBackdropMouseDown}
+      onClick={handleBackdropClick}
+    >
+      <div
+        className="modal modal--account glass-card animate-in"
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header modal-header--account">
           <div className="modal-header__icon" aria-hidden="true">
             {isEdit ? "✎" : "+"}
@@ -172,9 +184,6 @@ export function UserAccountModal({
                   onChange={(e) => {
                     const role = e.target.value as "executive" | "manager";
                     updateField("role", role);
-                    if (role === "manager") {
-                      updateField("manager_id", "");
-                    }
                   }}
                 >
                   <option value="executive">Executive</option>
@@ -182,34 +191,16 @@ export function UserAccountModal({
                 </select>
                 {!isEdit && form.role === "manager" && (
                   <span className="field-hint">
-                    Managers use the web portal to monitor assigned executives&apos; field activity, attendance, and routes.
+                    Managers are assigned to the Super Admin Manager by default and use the web portal to monitor assigned executives&apos; field activity, attendance, and routes.
                   </span>
                 )}
                 {!isEdit && form.role === "executive" && (
                   <span className="field-hint">
-                    {canCreateManager
-                      ? "Executives use the mobile app. Assign a manager below to show their activity on the manager dashboard."
-                      : "Managers can create executive accounts only."}
+                    Executives use the mobile app. Super admin can assign managers from each executive&apos;s profile in the dashboard.
                   </span>
                 )}
               </label>
             </div>
-            {canCreateManager && form.role === "executive" && (
-              <label className="field">
-                <span>Reporting Manager</span>
-                <select
-                  value={form.manager_id}
-                  onChange={(e) => updateField("manager_id", e.target.value)}
-                >
-                  <option value="">Unassigned</option>
-                  {managers.map((manager) => (
-                    <option key={manager.id} value={manager.id}>
-                      {manager.full_name} ({manager.employee_id})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             <label className="field">
               <span>Full Name</span>
               <input
@@ -242,7 +233,7 @@ export function UserAccountModal({
                 />
               </label>
             </div>
-            {isEdit && (
+            {isEdit && form.role === "executive" && (
               <label className="field field--inline-status">
                 <span>Account Status</span>
                 <div className="status-toggle">
@@ -339,13 +330,13 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
-  const [roleFilter, setRoleFilter] = useState<"all" | "executive" | "manager">("all");
+  const [roleFilter, setRoleFilter] = useState<"executive" | "manager">("executive");
   const [modalMode, setModalMode] = useState<"create" | "edit" | null>(null);
   const [editingAccount, setEditingAccount] = useState<Executive | null>(null);
-  const [teamManager, setTeamManager] = useState<Executive | null>(null);
-  const [teamTrackExecutive, setTeamTrackExecutive] = useState<Executive | null>(null);
-  const [teamTrackDate, setTeamTrackDate] = useState<string | undefined>();
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const canCreateAccount = user?.role === "super_admin" || user?.role === "manager";
+  const canCreateManager = user?.role === "super_admin";
 
   const loadAccounts = useCallback(async () => {
     if (!accessToken) return;
@@ -370,24 +361,32 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
   }, [loadAccounts, onRegisterRefresh]);
 
   const stats = useMemo(() => {
-    const active = accounts.filter((a) => a.is_active).length;
-    const executives = accounts.filter((a) => a.role === "executive").length;
-    const managers = accounts.filter((a) => a.role === "manager").length;
-    return { total: accounts.length, active, inactive: accounts.length - active, executives, managers };
+    const portalAccounts = accounts.filter((account) => account.role !== "super_admin");
+    const executiveAccounts = portalAccounts.filter((account) => account.role === "executive");
+    const active = executiveAccounts.filter((account) => account.is_active).length;
+    const executives = executiveAccounts.length;
+    const managers = portalAccounts.filter((account) => account.role === "manager").length;
+    return {
+      total: portalAccounts.length,
+      active,
+      inactive: executives - active,
+      executives,
+      managers,
+    };
   }, [accounts]);
 
-  const managerOptions = useMemo(
-    () => accounts.filter((account) => account.role === "manager"),
+  const portalAccounts = useMemo(
+    () => accounts.filter((account) => account.role !== "super_admin"),
     [accounts],
   );
-
   const filteredAccounts = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return accounts.filter((account) => {
-      if (statusFilter === "active" && !account.is_active) return false;
-      if (statusFilter === "inactive" && account.is_active) return false;
-      if (roleFilter === "executive" && account.role !== "executive") return false;
-      if (roleFilter === "manager" && account.role !== "manager") return false;
+    return portalAccounts.filter((account) => {
+      if (account.role === "executive") {
+        if (statusFilter === "active" && !account.is_active) return false;
+        if (statusFilter === "inactive" && account.is_active) return false;
+      }
+      if (account.role !== roleFilter) return false;
       if (!query) return true;
       return [
         account.full_name,
@@ -402,7 +401,7 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
         .filter(Boolean)
         .some((value) => value!.toLowerCase().includes(query));
     });
-  }, [accounts, search, statusFilter, roleFilter]);
+  }, [portalAccounts, search, statusFilter, roleFilter]);
 
   async function handleCreate(payload: CreateUserPayload) {
     if (!accessToken) return;
@@ -443,37 +442,6 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
     setEditingAccount(null);
   }
 
-  if (teamTrackExecutive && accessToken) {
-    return (
-      <ExecutiveTrackPage
-        executive={teamTrackExecutive}
-        selectedDate={teamTrackDate}
-        onBack={() => {
-          setTeamTrackExecutive(null);
-          setTeamTrackDate(undefined);
-        }}
-        onSelectDate={setTeamTrackDate}
-        onClearDate={() => setTeamTrackDate(undefined)}
-        onDelete={async (executive) => {
-          await handleDelete(executive);
-          setTeamTrackExecutive(null);
-          setTeamTrackDate(undefined);
-        }}
-      />
-    );
-  }
-
-  if (teamManager) {
-    return (
-      <ManagerTeamPage
-        manager={teamManager}
-        executives={accounts}
-        onBack={() => setTeamManager(null)}
-        onSelectExecutive={setTeamTrackExecutive}
-      />
-    );
-  }
-
   return (
     <div className="manage-page animate-in">
       <header className="manage-hero">
@@ -482,14 +450,16 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
           <h1 className="manage-hero__title">Manage Accounts</h1>
           <p className="manage-hero__subtitle">
             {user?.role === "super_admin"
-              ? "Create and manage executive and manager accounts across VLCC states"
+              ? "Create and manage accounts. Open an executive from the dashboard to assign managers."
               : "Create and manage executive accounts for your field team"}
           </p>
         </div>
-        <button type="button" className="btn-primary manage-hero__cta" onClick={openCreate}>
-          <span aria-hidden="true">+</span>
-          New Account
-        </button>
+        {canCreateAccount && (
+          <button type="button" className="btn-primary manage-hero__cta" onClick={openCreate}>
+            <span aria-hidden="true">+</span>
+            New Account
+          </button>
+        )}
       </header>
 
       <section className="stats-grid manage-stats">
@@ -508,12 +478,54 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
           </article>
         )}
         <article className="stat-card glass-card">
-          <span className="stat-label">Active</span>
+          <span className="stat-label">Active Executives</span>
           <strong className="stat-value stat-value--success">{stats.active}</strong>
+        </article>
+        <article className="stat-card glass-card">
+          <span className="stat-label">Inactive Executives</span>
+          <strong className="stat-value stat-value--muted">{stats.inactive}</strong>
         </article>
       </section>
 
       <section className="panel glass-card manage-panel">
+        {user?.role === "super_admin" ? (
+          <div className="manage-role-tabs" role="tablist" aria-label="Account type">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={roleFilter === "executive"}
+              className={`manage-role-tab ${roleFilter === "executive" ? "is-active" : ""}`}
+              onClick={() => {
+                setRoleFilter("executive");
+                setStatusFilter("all");
+              }}
+            >
+              <span>Executives</span>
+              <strong>{stats.executives}</strong>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={roleFilter === "manager"}
+              className={`manage-role-tab ${roleFilter === "manager" ? "is-active" : ""}`}
+              onClick={() => {
+                setRoleFilter("manager");
+                setStatusFilter("all");
+              }}
+            >
+              <span>Managers</span>
+              <strong>{stats.managers}</strong>
+            </button>
+          </div>
+        ) : (
+          <div className="manage-role-tabs manage-role-tabs--single">
+            <div className="manage-role-tab is-active" aria-current="page">
+              <span>Executives</span>
+              <strong>{stats.executives}</strong>
+            </div>
+          </div>
+        )}
+
         <div className="manage-toolbar">
           <div className="search-field">
             <span className="search-field__icon" aria-hidden="true">
@@ -531,42 +543,25 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
             />
           </div>
 
-          <div className="manage-filters">
-            {(["all", "executive", "manager"] as const).map((filter) => {
-              if (filter === "manager" && user?.role !== "super_admin") return null;
-              return (
+          {roleFilter === "executive" && (
+            <div className="manage-filters">
+              {(["all", "active", "inactive"] as const).map((filter) => (
                 <button
                   key={filter}
                   type="button"
-                  className={`filter-chip ${roleFilter === filter ? "is-active" : ""}`}
-                  onClick={() => setRoleFilter(filter)}
+                  className={`filter-chip ${statusFilter === filter ? "is-active" : ""}`}
+                  onClick={() => setStatusFilter(filter)}
                 >
-                  {filter === "all" ? "All roles" : filter === "executive" ? "Executives" : "Managers"}
+                  {filter === "all" ? "All" : filter === "active" ? "Active" : "Inactive"}
                 </button>
-              );
-            })}
-            {(["all", "active", "inactive"] as const).map((filter) => (
-              <button
-                key={filter}
-                type="button"
-                className={`filter-chip ${statusFilter === filter ? "is-active" : ""}`}
-                onClick={() => setStatusFilter(filter)}
-              >
-                {filter === "all" ? "All" : filter === "active" ? "Active" : "Inactive"}
-              </button>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
 
           <button type="button" className="ghost manage-refresh" onClick={() => void loadAccounts()}>
             Refresh
           </button>
         </div>
-
-        {roleFilter === "manager" && user?.role === "super_admin" && (
-          <p className="panel-subtitle manage-role-hint">
-            Manager accounts monitor executive field activity. Use <strong>Team activity</strong> on a manager row to view their assigned executives.
-          </p>
-        )}
 
         {loading && <LoadingSpinner label="Loading accounts..." />}
         {error && (
@@ -578,15 +573,15 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
         {!loading && !error && filteredAccounts.length === 0 && (
           <div className="empty-state manage-empty">
             <div className="empty-state__icon">👤</div>
-            <h3>{accounts.length === 0 ? "No accounts yet" : "No matches found"}</h3>
+            <h3>{portalAccounts.length === 0 ? "No accounts yet" : "No matches found"}</h3>
             <p>
-              {accounts.length === 0
+              {portalAccounts.length === 0
                 ? user?.role === "super_admin"
                   ? "Create your first executive or manager account to get started."
                   : "Create your first executive account to start managing field operations."
                 : "Try adjusting your search or filter criteria."}
             </p>
-            {accounts.length === 0 && (
+            {portalAccounts.length === 0 && canCreateAccount && (
               <button type="button" className="btn-primary" onClick={openCreate}>
                 + Create Account
               </button>
@@ -605,7 +600,7 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
                   <th>Department</th>
                   <th>State / UT</th>
                   <th>Work Location</th>
-                  <th>Status</th>
+                  {roleFilter === "executive" && <th>Status</th>}
                   <th />
                 </tr>
               </thead>
@@ -646,29 +641,32 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
                     <td>
                       <span className="place-text">{account.work_location ?? "—"}</span>
                     </td>
-                    <td>
-                      <span className={`badge ${account.is_active ? "active" : "inactive"}`}>
-                        {account.is_active ? "Active" : "Inactive"}
-                      </span>
-                    </td>
+                    {roleFilter === "executive" && (
+                      <td>
+                        <span className={`badge ${account.is_active ? "active" : "inactive"}`}>
+                          {account.is_active ? "Active" : "Inactive"}
+                        </span>
+                      </td>
+                    )}
                     <td className="actions-cell">
                       <div className="row-actions">
-                        {account.role === "manager" && user?.role === "super_admin" && (
-                          <button type="button" className="ghost action-btn" onClick={() => setTeamManager(account)}>
-                            Team activity
-                          </button>
+                        {user?.role === "super_admin" ? (
+                          <>
+                            <button type="button" className="ghost action-btn" onClick={() => openEdit(account)}>
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="danger-btn"
+                              disabled={deletingId === account.id}
+                              onClick={() => void handleDelete(account)}
+                            >
+                              {deletingId === account.id ? "..." : "Delete"}
+                            </button>
+                          </>
+                        ) : (
+                          <span className="meta-muted">No actions</span>
                         )}
-                        <button type="button" className="ghost action-btn" onClick={() => openEdit(account)}>
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="danger-btn"
-                          disabled={deletingId === account.id}
-                          onClick={() => void handleDelete(account)}
-                        >
-                          {deletingId === account.id ? "..." : "Delete"}
-                        </button>
                       </div>
                     </td>
                   </tr>
@@ -676,27 +674,25 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
               </tbody>
             </table>
             <p className="manage-table-footer">
-              Showing {filteredAccounts.length} of {accounts.length} accounts
+              Showing {filteredAccounts.length} of {portalAccounts.length} accounts
             </p>
           </div>
         )}
       </section>
 
-      {modalMode === "create" && (
+      {modalMode === "create" && canCreateAccount && (
         <UserAccountModal
           mode="create"
-          canCreateManager={user?.role === "super_admin"}
-          managers={managerOptions}
+          canCreateManager={canCreateManager}
           onClose={closeModal}
           onCreate={handleCreate}
         />
       )}
 
-      {modalMode === "edit" && editingAccount && (
+      {modalMode === "edit" && editingAccount && user?.role === "super_admin" && (
         <UserAccountModal
           mode="edit"
           canCreateManager={user?.role === "super_admin"}
-          managers={managerOptions}
           account={editingAccount}
           onClose={closeModal}
           onUpdate={handleUpdate}

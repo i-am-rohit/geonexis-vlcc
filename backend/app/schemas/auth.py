@@ -5,14 +5,21 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.utils.validators import DevEmailStr
 
 
 class LoginRequest(BaseModel):
-    email: DevEmailStr
+    email: DevEmailStr | None = None
+    employee_id: str | None = Field(default=None, min_length=3, max_length=32)
     password: str = Field(min_length=8, max_length=64)
+
+    @model_validator(mode="after")
+    def require_identifier(self) -> "LoginRequest":
+        if not self.email and not self.employee_id:
+            raise ValueError("Email or employee ID is required")
+        return self
 
 
 class FaceLoginRequest(BaseModel):
@@ -44,9 +51,17 @@ class UserProfileResponse(BaseModel):
     role: str
     department: str | None = None
     designation: str | None = None
+    phone: str | None = None
     is_active: bool
     face_enrolled: bool = False
+    profile_photo_url: str | None = None
+    needs_profile_setup: bool = False
     last_login: datetime | None = None
+
+
+class UpdateMyProfileRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(min_length=10, max_length=20)
 
 
 class LoginResponse(TokenPairResponse):

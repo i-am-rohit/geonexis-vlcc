@@ -21,6 +21,7 @@ from app.services.notification_service import NotificationService
 from app.services.report_service import ReportService
 from app.services.face_recognition_service import FaceRecognitionService
 from app.services.manager_service import ManagerService
+from app.services.speech_service import SpeechService
 from app.services.user_service import UserService
 from app.core.config import get_settings
 
@@ -85,3 +86,7 @@ def get_attendance_service(db: Session = Depends(get_db)) -> AttendanceService:
 
 def get_face_recognition_service() -> FaceRecognitionService:
     return FaceRecognitionService()
+
+
+def get_speech_service() -> SpeechService:
+    return SpeechService()

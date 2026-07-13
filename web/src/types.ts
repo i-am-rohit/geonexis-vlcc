@@ -13,16 +13,28 @@ export interface UserProfile {
   is_active: boolean;
   last_login?: string | null;
   last_logout?: string | null;
+  profile_photo_url?: string | null;
 }
 
 export interface Executive extends UserProfile {
   phone?: string | null;
   manager_id?: string | null;
   manager_name?: string | null;
+  manager_ids?: string[];
+  manager_names?: string[];
   checkin_time?: string | null;
   checkout_time?: string | null;
   is_checked_in: boolean;
   created_at: string;
+}
+
+export interface ManagerTeamMember extends Executive {
+  is_assigned: boolean;
+}
+
+export interface ManagerTeam {
+  manager: Executive;
+  executives: ManagerTeamMember[];
 }
 
 export interface UserActivityItem {
@@ -81,6 +93,48 @@ export interface UserActivitySummary {
   days: ActivityDaySummary[];
   from_date: string;
   to_date: string;
+}
+
+export interface MeetingTranscript {
+  id: string;
+  meeting_id: string;
+  transcript_text: string;
+  language?: string | null;
+  created_at: string;
+}
+
+export interface MeetingInsights {
+  meeting_id: string;
+  summary: string;
+  mom?: string | null;
+  action_items: string[];
+  sentiment?: string | null;
+  follow_up?: string | null;
+  key_insights: string[];
+  provider?: string;
+  model?: string | null;
+  open_web_ui_url?: string | null;
+  cached?: boolean;
+  created_at?: string | null;
+}
+
+export interface ExecutiveMeeting {
+  id: string;
+  executive_id: string;
+  customer_id: string;
+  customer_name?: string | null;
+  executive_name?: string | null;
+  meeting_date: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  status: string;
+  language?: string | null;
+  duration_seconds?: number | null;
+  transcript?: MeetingTranscript | null;
+}
+
+export interface ExecutiveMeetingList {
+  meetings: ExecutiveMeeting[];
 }
 
 export interface TokenPair {

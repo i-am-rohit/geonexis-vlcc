@@ -9,23 +9,123 @@ final class AuthService: AuthServiceProtocol {
         self.authSession = authSession
     }
 
-    /// Login with email/password. Role (executive/manager/admin) comes from backend login response.
+    func restoreSessionIfPossible() async -> Bool {
+        guard let tokens = TokenStorage.loadTokens() else { return false }
+
+        await MainActor.run {
+            authSession.stageRestore(accessToken: tokens.access, refreshToken: tokens.refresh)
+        }
+
+        do {
+            let profile: UserProfileResponse = try await apiClient.get(
+                path: "auth/me",
+                bearerToken: tokens.access
+            )
+            await applyProfile(profile, accessToken: tokens.access, refreshToken: tokens.refresh)
+            return true
+        } catch let error as APIClientError {
+            guard case .httpError(let statusCode, _) = error, statusCode == 401 else {
+                await MainActor.run { authSession.clear() }
+                return false
+            }
+        } catch {
+            await MainActor.run { authSession.clear() }
+            return false
+        }
+
+        do {
+            let refreshed: TokenPairResponse = try await apiClient.post(
+                path: "auth/refresh",
+                body: RefreshTokenRequestBody(refreshToken: tokens.refresh),
+                bearerToken: nil
+            )
+            await MainActor.run {
+                authSession.stageRestore(accessToken: refreshed.accessToken, refreshToken: refreshed.refreshToken)
+                TokenStorage.save(accessToken: refreshed.accessToken, refreshToken: refreshed.refreshToken)
+            }
+            let profile: UserProfileResponse = try await apiClient.get(
+                path: "auth/me",
+                bearerToken: refreshed.accessToken
+            )
+            await applyProfile(profile, accessToken: refreshed.accessToken, refreshToken: refreshed.refreshToken)
+            return true
+        } catch {
+            await MainActor.run { authSession.clear() }
+            return false
+        }
+    }
+
     func login(email: String, password: String) async throws -> UserProfile {
-        let response: LoginResponse = try await apiClient.post(
-            path: "auth/login",
-            body: LoginRequestBody(email: email, password: password),
+        try await performPasswordLogin(
+            body: LoginRequestBody(email: email.trimmingCharacters(in: .whitespaces), employeeId: nil, password: password)
+        )
+    }
+
+    func login(employeeId: String, password: String) async throws -> UserProfile {
+        try await performPasswordLogin(
+            body: LoginRequestBody(
+                email: nil,
+                employeeId: employeeId.trimmingCharacters(in: .whitespaces),
+                password: password
+            )
+        )
+    }
+
+    func loginWithFace(employeeId: String, selfieJPEG: Data) async throws -> UserProfile {
+        let trimmedId = employeeId.trimmingCharacters(in: .whitespaces)
+        let file = MultipartFile(filename: "face-login.jpg", mimeType: "image/jpeg", data: selfieJPEG)
+        let response: LoginResponse = try await apiClient.postMultipart(
+            path: "auth/face-login",
+            fields: ["employee_id": trimmedId],
+            fileField: "selfie",
+            file: file,
             bearerToken: nil
         )
 
-        let profile = response.user.toUserProfile()
+        return await finalizeLogin(
+            profile: response.user.toUserProfile(),
+            accessToken: response.accessToken,
+            refreshToken: response.refreshToken,
+            profilePhotoJPEG: selfieJPEG
+        )
+    }
+
+    private func performPasswordLogin(body: LoginRequestBody) async throws -> UserProfile {
+        let response: LoginResponse = try await apiClient.post(
+            path: "auth/login",
+            body: body,
+            bearerToken: nil
+        )
+        return await finalizeLogin(response: response)
+    }
+
+    private func finalizeLogin(response: LoginResponse) async -> UserProfile {
+        await finalizeLogin(
+            profile: response.user.toUserProfile(),
+            accessToken: response.accessToken,
+            refreshToken: response.refreshToken
+        )
+    }
+
+    private func finalizeLogin(profile: UserProfile, accessToken: String, refreshToken: String, profilePhotoJPEG: Data? = nil) async -> UserProfile {
+        if let profilePhotoJPEG {
+            ProfilePhotoStore.save(employeeId: profile.employeeId, jpegData: profilePhotoJPEG)
+        }
         await MainActor.run {
-            authSession.applyLogin(
-                user: profile,
-                accessToken: response.accessToken,
-                refreshToken: response.refreshToken
-            )
+            authSession.applyLogin(user: profile, accessToken: accessToken, refreshToken: refreshToken)
+            if profile.role == .executive {
+                TokenStorage.saveEmployeeId(profile.employeeId)
+            }
         }
         return profile
+    }
+
+    private func applyProfile(_ response: UserProfileResponse, accessToken: String, refreshToken: String) async {
+        _ = await finalizeLogin(
+            profile: response.toUserProfile(),
+            accessToken: accessToken,
+            refreshToken: refreshToken
+        )
     }
 
     func logout() async {
@@ -45,9 +145,23 @@ final class AuthService: AuthServiceProtocol {
         }
     }
 
-    func loginWithFaceID() async throws -> UserProfile {
-        // TODO: Integrate LocalAuthentication + server face verification.
-        throw APIClientError.httpError(statusCode: 501, message: nil)
+    func updateProfile(fullName: String, phone: String) async throws -> UserProfile {
+        let token = await MainActor.run { authSession.accessToken }
+        guard let token else {
+            throw APIClientError.httpError(statusCode: 401, message: "Not signed in")
+        }
+
+        let response: UserProfileResponse = try await apiClient.patch(
+            path: "auth/me",
+            body: UpdateMyProfileRequestBody(fullName: fullName, phone: phone),
+            bearerToken: token
+        )
+
+        let profile = response.toUserProfile()
+        await MainActor.run {
+            authSession.updateUser(profile)
+        }
+        return profile
     }
 
     func enrollFace(selfieJPEG: Data) async throws -> UserProfile {
@@ -66,6 +180,30 @@ final class AuthService: AuthServiceProtocol {
         )
 
         let profile = response.toUserProfile()
+        ProfilePhotoStore.save(employeeId: profile.employeeId, jpegData: selfieJPEG)
+        await MainActor.run {
+            authSession.updateUser(profile)
+        }
+        return profile
+    }
+
+    func uploadProfilePhoto(photoJPEG: Data) async throws -> UserProfile {
+        let token = await MainActor.run { authSession.accessToken }
+        guard let token else {
+            throw APIClientError.httpError(statusCode: 401, message: "Not signed in")
+        }
+
+        let file = MultipartFile(filename: "profile-photo.jpg", mimeType: "image/jpeg", data: photoJPEG)
+        let response: UserProfileResponse = try await apiClient.postMultipart(
+            path: "auth/me/profile-photo",
+            fields: [:],
+            fileField: "photo",
+            file: file,
+            bearerToken: token
+        )
+
+        let profile = response.toUserProfile()
+        ProfilePhotoStore.save(employeeId: profile.employeeId, jpegData: photoJPEG)
         await MainActor.run {
             authSession.updateUser(profile)
         }
@@ -74,12 +212,119 @@ final class AuthService: AuthServiceProtocol {
 }
 
 final class MeetingService: MeetingServiceProtocol {
-    func startMeeting(customerID: UUID) async throws {
-        // TODO: Start websocket stream and live STT pipeline.
+    private let apiClient: APIClientProtocol
+    private let authSession: AuthSession
+
+    init(apiClient: APIClientProtocol, authSession: AuthSession) {
+        self.apiClient = apiClient
+        self.authSession = authSession
     }
 
-    func stopMeeting() async throws {
-        // TODO: Stop stream, fetch final summary + action items.
+    func listCustomers() async throws -> [CustomerDTO] {
+        let token = try await accessToken()
+        let response: APIEnvelope<[CustomerDTO]> = try await apiClient.get(
+            path: "customers",
+            bearerToken: token
+        )
+        return response.data ?? []
+    }
+
+    func createCustomer(
+        name: String,
+        phone: String?,
+        email: String?,
+        address: String?,
+        city: String?,
+        state: String?
+    ) async throws -> CustomerDTO {
+        let token = try await accessToken()
+        let body = CreateCustomerRequestBody(
+            name: name,
+            phone: phone,
+            email: email,
+            address: address,
+            city: city,
+            state: state
+        )
+        let response: APIEnvelope<CustomerDTO> = try await apiClient.post(
+            path: "customers",
+            body: body,
+            bearerToken: token
+        )
+        guard let data = response.data else {
+            throw APIClientError.httpError(statusCode: 500, message: "Unable to create customer")
+        }
+        return data
+    }
+
+    func listMyMeetings(limit: Int = 20) async throws -> [MeetingDTO] {
+        let token = try await accessToken()
+        let response: APIEnvelope<MeetingListDTO> = try await apiClient.get(
+            path: "meetings?limit=\(limit)",
+            bearerToken: token
+        )
+        return response.data?.meetings ?? []
+    }
+
+    func startMeeting(customerID: UUID, latitude: Double?, longitude: Double?) async throws -> MeetingDTO {
+        let token = try await accessToken()
+        let body = StartMeetingRequestBody(
+            customerId: customerID,
+            latitude: latitude,
+            longitude: longitude
+        )
+        let response: APIEnvelope<MeetingDTO> = try await apiClient.post(
+            path: "meetings",
+            body: body,
+            bearerToken: token
+        )
+        guard let data = response.data else {
+            throw APIClientError.httpError(statusCode: 500, message: nil)
+        }
+        return data
+    }
+
+    func transcribeMeetingAudio(
+        meetingID: UUID,
+        audioData: Data,
+        filename: String,
+        mimeType: String
+    ) async throws -> TranscribeAudioResponseDTO {
+        let token = try await accessToken()
+        let file = MultipartFile(filename: filename, mimeType: mimeType, data: audioData)
+        let response: APIEnvelope<TranscribeAudioResponseDTO> = try await apiClient.postMultipart(
+            path: "meetings/\(meetingID.uuidString.lowercased())/transcribe",
+            fields: [:],
+            fileField: "audio",
+            file: file,
+            bearerToken: token
+        )
+        guard let data = response.data else {
+            throw APIClientError.httpError(statusCode: 500, message: "Unable to transcribe meeting audio")
+        }
+        return data
+    }
+
+    func completeMeeting(meetingID: UUID, transcript: String, language: String?) async throws -> MeetingDTO {
+        let token = try await accessToken()
+        let body = CompleteMeetingRequestBody(transcriptText: transcript, language: language)
+        let response: APIEnvelope<MeetingDTO> = try await apiClient.post(
+            path: "meetings/\(meetingID.uuidString.lowercased())/complete",
+            body: body,
+            bearerToken: token
+        )
+        guard let data = response.data else {
+            throw APIClientError.httpError(statusCode: 500, message: nil)
+        }
+        return data
+    }
+
+    private func accessToken() async throws -> String {
+        let token = await MainActor.run { authSession.accessToken }
+        guard let token else {
+            throw APIClientError.httpError(statusCode: 401, message: nil)
+        }
+        return token
     }
 }
 
@@ -232,6 +477,36 @@ final class ManagerTrackingService: ManagerServiceProtocol {
         }
         let response: APIEnvelope<ManagerTrackDTO> = try await apiClient.get(
             path: path,
+            bearerToken: token
+        )
+        guard let data = response.data else {
+            throw APIClientError.httpError(statusCode: 500, message: nil)
+        }
+        return data
+    }
+
+    func assignExecutiveToManager(managerId: UUID, executiveId: UUID) async throws {
+        let token = try await accessToken()
+        let _: APIEnvelope<MessageResponse> = try await apiClient.post(
+            path: "manager/managers/\(managerId.uuidString.lowercased())/executives/\(executiveId.uuidString.lowercased())",
+            body: EmptyRequestBody(),
+            bearerToken: token
+        )
+    }
+
+    func unassignExecutiveFromManager(managerId: UUID, executiveId: UUID) async throws {
+        let token = try await accessToken()
+        let _: APIEnvelope<MessageResponse> = try await apiClient.delete(
+            path: "manager/managers/\(managerId.uuidString.lowercased())/executives/\(executiveId.uuidString.lowercased())",
+            bearerToken: token
+        )
+    }
+
+    func closeCheckIn(userId: UUID) async throws -> ManagerExecutiveDTO {
+        let token = try await accessToken()
+        let response: APIEnvelope<ManagerExecutiveDTO> = try await apiClient.post(
+            path: "manager/users/\(userId.uuidString.lowercased())/close-checkin",
+            body: EmptyRequestBody(),
             bearerToken: token
         )
         guard let data = response.data else {

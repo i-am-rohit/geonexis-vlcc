@@ -2,7 +2,11 @@ import type {
   ApiListResponse,
   CreateUserPayload,
   Executive,
+  ExecutiveMeetingList,
   LoginResponse,
+  ManagerTeam,
+  MeetingTranscript,
+  MeetingInsights,
   UpdateUserPayload,
   UserProfile,
   UserTrack,
@@ -85,6 +89,38 @@ export const api = {
   listExecutives: (token: string) =>
     request<ApiListResponse<Executive[]>>("/manager/executives", {}, token),
 
+  getManagerTeam: (token: string, managerId: string) =>
+    request<ApiListResponse<ManagerTeam>>(`/manager/managers/${managerId}/team`, {}, token),
+
+  assignExecutiveToManager: (token: string, managerId: string, executiveId: string) =>
+    request<ApiListResponse<ManagerTeam>>(
+      `/manager/managers/${managerId}/executives/${executiveId}`,
+      { method: "POST" },
+      token,
+    ),
+
+  unassignExecutiveFromManager: (token: string, managerId: string, executiveId: string) =>
+    request<ApiListResponse<ManagerTeam>>(
+      `/manager/managers/${managerId}/executives/${executiveId}`,
+      { method: "DELETE" },
+      token,
+    ),
+
+  bulkAssignManagerTeam: (
+    token: string,
+    managerId: string,
+    executiveIds: string[],
+    assign: boolean,
+  ) =>
+    request<ApiListResponse<ManagerTeam>>(
+      `/manager/managers/${managerId}/executives/bulk`,
+      {
+        method: "POST",
+        body: JSON.stringify({ executive_ids: executiveIds, assign }),
+      },
+      token,
+    ),
+
   getUserTrack: (token: string, userId: string, onDate?: string) => {
     const query = onDate ? `?on_date=${encodeURIComponent(onDate)}` : "";
     return request<ApiListResponse<UserTrack>>(`/manager/users/${userId}/track${query}`, {}, token);
@@ -114,6 +150,30 @@ export const api = {
       token,
     ),
 
+  listExecutiveMeetings: (token: string, userId: string, onDate?: string) => {
+    const query = onDate ? `?on_date=${encodeURIComponent(onDate)}` : "";
+    return request<ApiListResponse<ExecutiveMeetingList>>(
+      `/manager/users/${userId}/meetings${query}`,
+      {},
+      token,
+    );
+  },
+
+  getMeetingTranscript: (token: string, meetingId: string) =>
+    request<ApiListResponse<MeetingTranscript>>(`/manager/meetings/${meetingId}/transcript`, {}, token),
+
+  getMeetingInsights: (token: string, meetingId: string) =>
+    request<ApiListResponse<MeetingInsights>>(`/manager/meetings/${meetingId}/insights`, {}, token),
+
+  generateMeetingInsights: (token: string, meetingId: string, refresh = false) => {
+    const query = refresh ? "?refresh=true" : "";
+    return request<ApiListResponse<MeetingInsights>>(
+      `/manager/meetings/${meetingId}/insights${query}`,
+      { method: "POST" },
+      token,
+    );
+  },
+
   createUser: (token: string, payload: CreateUserPayload) =>
     request<ApiListResponse<Executive>>(
       "/manager/users",
@@ -137,4 +197,19 @@ export const api = {
       { method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) },
       token,
     ),
+
+  uploadProfilePhoto: async (token: string, file: File) => {
+    const formData = new FormData();
+    formData.append("photo", file);
+    const headers = new Headers({ Authorization: `Bearer ${token}` });
+    const response = await fetch(`${API_V1}/auth/me/profile-photo`, {
+      method: "POST",
+      headers,
+      body: formData,
+    });
+    if (!response.ok) {
+      throw new ApiError(await parseError(response), response.status);
+    }
+    return response.json() as Promise<UserProfile>;
+  },
 };

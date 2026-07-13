@@ -6,33 +6,32 @@ import { ManagerLayout, type ManagerPage } from "../components/ManagerLayout";
 import { ExecutiveTable } from "../components/ManagerComponents";
 import { ExecutiveTrackPage } from "../pages/ExecutiveTrackPage";
 import { ManageAccountsPage } from "../pages/ManageAccountsPage";
-import { ManagerTeamPage } from "../pages/ManagerTeamPage";
 import type { Executive } from "../types";
 
 interface ExecutiveTrackNav {
   executive: Executive;
   selectedDate?: string;
-  parentManagerId?: string;
 }
 
 interface DashboardContentProps {
   onRegisterRefresh: (refresh: () => void) => void;
   canSelectManager: boolean;
+  isManager: boolean;
   onSelectExecutive: (executive: Executive) => void;
-  onSelectManager: (manager: Executive) => void;
 }
 
 function DashboardContent({
   onRegisterRefresh,
   canSelectManager,
+  isManager,
   onSelectExecutive,
-  onSelectManager,
 }: DashboardContentProps) {
   const { accessToken } = useAuth();
   const [executives, setExecutives] = useState<Executive[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"executive" | "manager">("executive");
 
   const loadExecutives = useCallback(async () => {
     if (!accessToken) return;
@@ -56,10 +55,32 @@ function DashboardContent({
     onRegisterRefresh(loadExecutives);
   }, [loadExecutives, onRegisterRefresh]);
 
+  const directoryUsers = useMemo(
+    () => executives.filter((user) => user.role !== "super_admin"),
+    [executives],
+  );
+
+  const directoryStats = useMemo(() => {
+    const executiveAccounts = directoryUsers.filter((account) => account.role === "executive");
+    const managerAccounts = directoryUsers.filter((account) => account.role === "manager");
+    const active = executiveAccounts.filter((account) => account.is_active).length;
+    return {
+      executives: executiveAccounts.length,
+      managers: managerAccounts.length,
+      active,
+      inactive: executiveAccounts.length - active,
+    };
+  }, [directoryUsers]);
+
+  const roleFilteredUsers = useMemo(
+    () => directoryUsers.filter((account) => account.role === roleFilter),
+    [directoryUsers, roleFilter],
+  );
+
   const filteredExecutives = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return executives;
-    return executives.filter((executive) =>
+    if (!query) return roleFilteredUsers;
+    return roleFilteredUsers.filter((executive) =>
       [
         executive.full_name,
         executive.email,
@@ -73,11 +94,11 @@ function DashboardContent({
         .filter(Boolean)
         .some((value) => value!.toLowerCase().includes(query)),
     );
-  }, [executives, search]);
+  }, [roleFilteredUsers, search]);
 
   const fieldTeam = useMemo(
-    () => executives.filter((user) => user.role === "executive"),
-    [executives],
+    () => directoryUsers.filter((user) => user.role === "executive"),
+    [directoryUsers],
   );
 
   const stats = useMemo(() => {
@@ -93,7 +114,7 @@ function DashboardContent({
     <>
       <section className="stats-grid">
         <article className="stat-card glass-card">
-          <span className="stat-label">Total Executives</span>
+          <span className="stat-label">{isManager ? "Assigned Executives" : "Total Executives"}</span>
           <strong className="stat-value">{stats.total}</strong>
         </article>
         <article className="stat-card glass-card">
@@ -106,14 +127,50 @@ function DashboardContent({
         </article>
       </section>
 
-      <section className="panel glass-card animate-in">
-        <div className="panel-header">
+      <section className="panel glass-card animate-in manage-panel">
+        {canSelectManager ? (
+          <div className="manage-role-tabs" role="tablist" aria-label="User directory type">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={roleFilter === "executive"}
+              className={`manage-role-tab ${roleFilter === "executive" ? "is-active" : ""}`}
+              onClick={() => setRoleFilter("executive")}
+            >
+              <span>Executives</span>
+              <strong>{directoryStats.executives}</strong>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={roleFilter === "manager"}
+              className={`manage-role-tab ${roleFilter === "manager" ? "is-active" : ""}`}
+              onClick={() => setRoleFilter("manager")}
+            >
+              <span>Managers</span>
+              <strong>{directoryStats.managers}</strong>
+            </button>
+          </div>
+        ) : (
+          <div className="manage-role-tabs manage-role-tabs--single">
+            <div className="manage-role-tab is-active" aria-current="page">
+              <span>{isManager ? "Assigned Executives" : "Executives"}</span>
+              <strong>{directoryStats.executives}</strong>
+            </div>
+          </div>
+        )}
+
+        <div className="panel-header panel-header--directory">
           <div>
-            <h2>User Directory</h2>
+            <h2>{isManager ? "My Team" : "User Directory"}</h2>
             <p className="panel-subtitle">
-              {canSelectManager
-                ? "Click an executive for track details, or a manager to view their team's executive activity"
-                : "Click an executive row to open their activity and track details"}
+              {isManager
+                ? "Executives assigned to you. Click a row to view their activity and track details."
+                : canSelectManager
+                  ? roleFilter === "executive"
+                    ? "Click an executive to open their profile and assign managers there."
+                    : "Manager accounts in the portal. Assign executives from each executive's profile."
+                  : "Click an executive row to open their activity and track details"}
             </p>
           </div>
           <div className="panel-tools">
@@ -130,7 +187,7 @@ function DashboardContent({
           </div>
         </div>
 
-        {loading && <LoadingSpinner label="Loading executives..." />}
+        {loading && <LoadingSpinner label="Loading user directory..." />}
         {error && (
           <div className="alert alert-error" role="alert">
             {error}
@@ -139,10 +196,18 @@ function DashboardContent({
         {!loading && !error && (
           <ExecutiveTable
             executives={filteredExecutives}
-            totalCount={executives.length}
+            totalCount={roleFilteredUsers.length}
             onSelectExecutive={onSelectExecutive}
-            onSelectManager={canSelectManager ? onSelectManager : undefined}
             hideCreateAction
+            showStatusColumn={roleFilter === "executive" || isManager}
+            showAssignedManagersColumn={!isManager}
+            emptyLabel={
+              isManager
+                ? "No executives assigned to you yet"
+                : roleFilter === "manager"
+                  ? "No managers yet"
+                  : "No executives yet"
+            }
           />
         )}
       </section>
@@ -168,17 +233,17 @@ export function DashboardPage() {
   const { user, accessToken } = useAuth();
   const [page, setPage] = useState<ManagerPage>("dashboard");
   const [allUsers, setAllUsers] = useState<Executive[]>([]);
-  const [managerNav, setManagerNav] = useState<Executive | null>(null);
   const [trackNav, setTrackNav] = useState<ExecutiveTrackNav | null>(null);
   const refreshRef = useRef<() => void>(() => {});
 
   const canSelectManager = user?.role === "super_admin";
+  const isManager = user?.role === "manager";
 
   const loadDirectoryUsers = useCallback(async () => {
     if (!accessToken) return;
     try {
       const response = await api.listExecutives(accessToken);
-      setAllUsers(response.data ?? []);
+      setAllUsers((response.data ?? []).filter((item) => item.role !== "super_admin"));
     } catch {
       // Directory list is optional for manager team navigation.
     }
@@ -199,14 +264,8 @@ export function DashboardPage() {
     };
   }, [canSelectManager, loadDirectoryUsers]);
 
-  const openExecutiveTrack = useCallback((executive: Executive, parentManagerId?: string) => {
-    setTrackNav({ executive, parentManagerId });
-    setPage("dashboard");
-  }, []);
-
-  const openManagerTeam = useCallback((manager: Executive) => {
-    setManagerNav(manager);
-    setTrackNav(null);
+  const openExecutiveTrack = useCallback((executive: Executive) => {
+    setTrackNav({ executive });
     setPage("dashboard");
   }, []);
 
@@ -215,7 +274,6 @@ export function DashboardPage() {
       if (!accessToken) return;
       await api.deleteUser(accessToken, executive.id);
       setTrackNav(null);
-      setManagerNav(null);
       await refreshRef.current();
     },
     [accessToken],
@@ -235,31 +293,27 @@ export function DashboardPage() {
   }, []);
 
   const handleClearDate = useCallback(() => {
-    setTrackNav((current) => current && { executive: current.executive, parentManagerId: current.parentManagerId });
+    setTrackNav((current) => current && { executive: current.executive });
   }, []);
 
   const handleBackFromTrack = useCallback(() => {
-    setTrackNav((current) => {
-      if (current?.parentManagerId) {
-        const manager = allUsers.find((item) => item.id === current.parentManagerId);
-        if (manager) {
-          setManagerNav(manager);
-        }
-      }
-      return null;
-    });
-  }, [allUsers]);
-
-  const handleBackFromManagerTeam = useCallback(() => {
-    setManagerNav(null);
+    setTrackNav(null);
   }, []);
+
+  const managers = useMemo(
+    () => allUsers.filter((user) => user.role === "manager"),
+    [allUsers],
+  );
+
+  const handleManagerAssignmentChange = useCallback(async () => {
+    await loadDirectoryUsers();
+  }, [loadDirectoryUsers]);
 
   return (
     <ManagerLayout
       currentPage={page}
       onNavigate={(nextPage) => {
         setTrackNav(null);
-        setManagerNav(null);
         setPage(nextPage);
       }}
       onRefresh={() => void refreshRef.current()}
@@ -274,21 +328,17 @@ export function DashboardPage() {
           onClearDate={handleClearDate}
           onDelete={handleDeleteExecutive}
           onExecutiveUpdated={handleExecutiveUpdated}
-        />
-      ) : managerNav ? (
-        <ManagerTeamPage
-          key={managerNav.id}
-          manager={managerNav}
-          executives={allUsers}
-          onBack={handleBackFromManagerTeam}
-          onSelectExecutive={(executive) => openExecutiveTrack(executive, managerNav.id)}
+          managers={managers}
+          canAssignManagers={canSelectManager}
+          canDeleteAccount={canSelectManager}
+          onAssignmentChange={canSelectManager ? () => void handleManagerAssignmentChange() : undefined}
         />
       ) : page === "dashboard" ? (
         <DashboardContent
           onRegisterRefresh={handleRegisterRefresh}
           canSelectManager={canSelectManager}
+          isManager={isManager}
           onSelectExecutive={(executive) => openExecutiveTrack(executive)}
-          onSelectManager={openManagerTeam}
         />
       ) : (
         <ManageAccountsContent onRegisterRefresh={handleRegisterRefresh} />

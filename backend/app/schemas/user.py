@@ -51,6 +51,8 @@ class ExecutiveResponse(BaseModel):
     work_location: str | None = None
     manager_id: UUID | None = None
     manager_name: str | None = None
+    manager_ids: list[UUID] = Field(default_factory=list)
+    manager_names: list[str] = Field(default_factory=list)
     is_active: bool
     last_login: datetime | None = None
     last_logout: datetime | None = None
@@ -116,3 +118,17 @@ class UserActivitySummaryResponse(BaseModel):
     days: list[ActivityDaySummary]
     from_date: date
     to_date: date
+
+
+class ManagerTeamMemberResponse(ExecutiveResponse):
+    is_assigned: bool = False
+
+
+class ManagerTeamResponse(BaseModel):
+    manager: ExecutiveResponse
+    executives: list[ManagerTeamMemberResponse]
+
+
+class ManagerTeamBulkAssignRequest(BaseModel):
+    executive_ids: list[UUID] = Field(default_factory=list)
+    assign: bool = True

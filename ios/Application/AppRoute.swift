@@ -6,6 +6,10 @@ enum AppRoute: Hashable {
     case executiveStartWork
     case executiveMyAttendance
     case executiveMeetings
+    case executiveDailyTasks
+    case executiveDailySummary
+    case executiveNotifications
+    case executiveHelpSupport
     case managerDashboard
     case superAdminDashboard
     case managerExecutiveTrack(UUID)

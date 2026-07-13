@@ -10,6 +10,11 @@ final class AuthSession: ObservableObject {
 
     var isAuthenticated: Bool { currentUser != nil }
 
+    func stageRestore(accessToken: String, refreshToken: String) {
+        self.accessToken = accessToken
+        self.refreshToken = refreshToken
+    }
+
     func applyLogin(user: UserProfile, accessToken: String, refreshToken: String) {
         currentUser = user
         self.accessToken = accessToken
@@ -32,15 +37,37 @@ final class AuthSession: ObservableObject {
 enum TokenStorage {
     private static let accessKey = "geonexis.accessToken"
     private static let refreshKey = "geonexis.refreshToken"
+    private static let employeeIdKey = "geonexis.employeeId"
 
     static func save(accessToken: String, refreshToken: String) {
         UserDefaults.standard.set(accessToken, forKey: accessKey)
         UserDefaults.standard.set(refreshToken, forKey: refreshKey)
     }
 
+    static func saveEmployeeId(_ employeeId: String) {
+        UserDefaults.standard.set(employeeId, forKey: employeeIdKey)
+    }
+
+    static func loadEmployeeId() -> String? {
+        UserDefaults.standard.string(forKey: employeeIdKey)
+    }
+
+    static func loadTokens() -> (access: String, refresh: String)? {
+        guard let access = UserDefaults.standard.string(forKey: accessKey),
+              let refresh = UserDefaults.standard.string(forKey: refreshKey) else {
+            return nil
+        }
+        return (access, refresh)
+    }
+
     static func clear() {
         UserDefaults.standard.removeObject(forKey: accessKey)
         UserDefaults.standard.removeObject(forKey: refreshKey)
+    }
+
+    static func clearAll() {
+        clear()
+        UserDefaults.standard.removeObject(forKey: employeeIdKey)
     }
 }
 
@@ -56,7 +83,7 @@ final class AppContainer: ObservableObject {
 
     init(
         authService: AuthServiceProtocol? = nil,
-        meetingService: MeetingServiceProtocol = MeetingService(),
+        meetingService: MeetingServiceProtocol? = nil,
         aiService: AIServiceProtocol = AIService(),
         locationService: LocationServiceProtocol = LocationService(),
         attendanceService: AttendanceServiceProtocol? = nil,
@@ -64,7 +91,7 @@ final class AppContainer: ObservableObject {
     ) {
         let apiClient = APIClient()
         self.authService = authService ?? AuthService(apiClient: apiClient, authSession: authSession)
-        self.meetingService = meetingService
+        self.meetingService = meetingService ?? MeetingService(apiClient: apiClient, authSession: authSession)
         self.aiService = aiService
         self.locationService = locationService
         self.attendanceService = attendanceService ?? AttendanceService(apiClient: apiClient, authSession: authSession)

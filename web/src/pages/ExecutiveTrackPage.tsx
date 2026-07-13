@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { UserTrackDetails } from "../components/UserTrackDetails";
+import { ExecutiveManagerAssignCell } from "../components/ManagerComponents";
 import { formatWorkPlace } from "../utils/place";
 import type { ActivityDaySummary, Executive } from "../types";
 
@@ -13,6 +14,10 @@ interface ExecutiveTrackPageProps {
   onClearDate: () => void;
   onDelete: (executive: Executive) => Promise<void>;
   onExecutiveUpdated?: (executive: Executive) => void;
+  managers?: Executive[];
+  canAssignManagers?: boolean;
+  canDeleteAccount?: boolean;
+  onAssignmentChange?: () => void;
 }
 
 type RangePreset = "current-month" | "previous-month" | "custom";
@@ -83,6 +88,10 @@ export function ExecutiveTrackPage({
   onClearDate,
   onDelete,
   onExecutiveUpdated,
+  managers = [],
+  canAssignManagers = false,
+  canDeleteAccount = false,
+  onAssignmentChange,
 }: ExecutiveTrackPageProps) {
   const { accessToken } = useAuth();
   const [allDays, setAllDays] = useState<ActivityDaySummary[]>([]);
@@ -192,6 +201,22 @@ export function ExecutiveTrackPage({
     }
   }
 
+  const refreshExecutiveManagers = useCallback(async () => {
+    if (!accessToken) return;
+    try {
+      const response = await api.listExecutives(accessToken);
+      const updated = (response.data ?? []).find((user) => user.id === currentExecutive.id);
+      if (updated) {
+        setCurrentExecutive(updated);
+        onExecutiveUpdatedRef.current?.(updated);
+      }
+      onAssignmentChange?.();
+    } catch {
+      // Assignment succeeded; directory refresh is best-effort.
+      onAssignmentChange?.();
+    }
+  }, [accessToken, currentExecutive.id, onAssignmentChange]);
+
   const pageActions = !selectedDate ? (
     <div className="track-page__actions">
       {currentExecutive.is_checked_in && (
@@ -204,14 +229,16 @@ export function ExecutiveTrackPage({
           {closingCheckIn ? "Closing..." : "Close check-in"}
         </button>
       )}
-      <button
-        type="button"
-        className="danger-btn"
-        disabled={deleting}
-        onClick={() => void handleDelete()}
-      >
-        {deleting ? "Deleting..." : "Delete account"}
-      </button>
+      {canDeleteAccount && (
+        <button
+          type="button"
+          className="danger-btn"
+          disabled={deleting}
+          onClick={() => void handleDelete()}
+        >
+          {deleting ? "Deleting..." : "Delete account"}
+        </button>
+      )}
     </div>
   ) : null;
 
@@ -270,6 +297,26 @@ export function ExecutiveTrackPage({
         <div className="alert alert-error" role="alert">
           {error}
         </div>
+      )}
+
+      {canAssignManagers && !selectedDate && (
+        <section className="panel glass-card executive-managers-panel">
+          <div className="executive-managers-panel__head">
+            <div>
+              <h2>Assigned managers</h2>
+              <p className="panel-subtitle">
+                Assign one or more managers to supervise this executive&apos;s field activity.
+              </p>
+            </div>
+          </div>
+          <ExecutiveManagerAssignCell
+            executive={currentExecutive}
+            managers={managers}
+            accessToken={accessToken}
+            onChanged={() => void refreshExecutiveManagers()}
+            variant="panel"
+          />
+        </section>
       )}
 
       <section className="panel glass-card track-calendar-panel">

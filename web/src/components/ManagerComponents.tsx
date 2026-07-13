@@ -1,5 +1,5 @@
-import type { FormEvent } from "react";
-import { useEffect, useState } from "react";
+import type { FormEvent, MouseEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api/client";
 import { StateSelect } from "./StateSelect";
 import { formatWorkPlace } from "../utils/place";
@@ -195,6 +195,132 @@ interface ExecutiveTableProps {
   onSelectExecutive?: (executive: Executive) => void;
   onSelectManager?: (manager: Executive) => void;
   hideCreateAction?: boolean;
+  emptyLabel?: string;
+  showStatusColumn?: boolean;
+  showAssignedManagersColumn?: boolean;
+}
+
+function getAssignedManagerIds(executive: Executive) {
+  if (executive.manager_ids?.length) return executive.manager_ids;
+  return executive.manager_id ? [executive.manager_id] : [];
+}
+
+export function ExecutiveManagerAssignCell({
+  executive,
+  managers,
+  accessToken,
+  onChanged,
+  variant = "cell",
+}: {
+  executive: Executive;
+  managers: Executive[];
+  accessToken: string | null;
+  onChanged?: () => void;
+  variant?: "cell" | "panel";
+}) {
+  const [pendingManagerId, setPendingManagerId] = useState<string | null>(null);
+  const [selectedManagerId, setSelectedManagerId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const assignedIds = useMemo(() => new Set(getAssignedManagerIds(executive)), [executive]);
+  const assignedManagers = useMemo(
+    () => managers.filter((manager) => assignedIds.has(manager.id)),
+    [managers, assignedIds],
+  );
+  const availableManagers = useMemo(
+    () => managers.filter((manager) => !assignedIds.has(manager.id)),
+    [managers, assignedIds],
+  );
+
+  function stopRowClick(event: MouseEvent) {
+    event.stopPropagation();
+  }
+
+  async function addManager() {
+    if (!accessToken || !selectedManagerId) return;
+    setPendingManagerId(selectedManagerId);
+    setError(null);
+    try {
+      await api.assignExecutiveToManager(accessToken, selectedManagerId, executive.id);
+      setSelectedManagerId("");
+      onChanged?.();
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Could not assign manager");
+    } finally {
+      setPendingManagerId(null);
+    }
+  }
+
+  async function removeManager(managerId: string) {
+    if (!accessToken) return;
+    setPendingManagerId(managerId);
+    setError(null);
+    try {
+      await api.unassignExecutiveFromManager(accessToken, managerId, executive.id);
+      onChanged?.();
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Could not remove manager");
+    } finally {
+      setPendingManagerId(null);
+    }
+  }
+
+  const rowClickHandlers =
+    variant === "cell"
+      ? { onClick: stopRowClick, onMouseDown: stopRowClick }
+      : {};
+
+  return (
+    <div
+      className={variant === "panel" ? "manager-assign-panel" : "manager-assign-cell"}
+      {...rowClickHandlers}
+    >
+      <div className="manager-chip-list">
+        {assignedManagers.length === 0 ? (
+          <span className="meta-muted">No managers</span>
+        ) : (
+          assignedManagers.map((manager) => (
+            <span key={manager.id} className="manager-chip">
+              <span>{manager.full_name}</span>
+              <button
+                type="button"
+                className="manager-chip__remove"
+                disabled={pendingManagerId === manager.id}
+                onClick={() => void removeManager(manager.id)}
+                aria-label={`Remove ${manager.full_name}`}
+              >
+                ×
+              </button>
+            </span>
+          ))
+        )}
+      </div>
+      <div className="manager-assign-controls">
+        <select
+          className="assign-select"
+          value={selectedManagerId}
+          disabled={availableManagers.length === 0 || pendingManagerId !== null}
+          onChange={(event) => setSelectedManagerId(event.target.value)}
+        >
+          <option value="">Add manager...</option>
+          {availableManagers.map((manager) => (
+            <option key={manager.id} value={manager.id}>
+              {manager.full_name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="ghost action-btn"
+          disabled={!selectedManagerId || pendingManagerId !== null}
+          onClick={() => void addManager()}
+        >
+          {pendingManagerId ? "..." : "Assign"}
+        </button>
+      </div>
+      {error && <span className="manager-assign-error">{error}</span>}
+    </div>
+  );
 }
 
 function formatDateTime(value?: string | null) {
@@ -476,13 +602,16 @@ export function ExecutiveTable({
   onSelectExecutive,
   onSelectManager,
   hideCreateAction = false,
+  emptyLabel = "No executives yet",
+  showStatusColumn = true,
+  showAssignedManagersColumn = true,
 }: ExecutiveTableProps) {
   if (totalCount === 0) {
     return (
       <div className="empty-state">
         <div className="empty-state__icon">👥</div>
-        <h3>No executives yet</h3>
-        <p>{hideCreateAction ? "No executives assigned yet." : "Create your first field executive account to get started."}</p>
+        <h3>{emptyLabel}</h3>
+        <p>{hideCreateAction ? "No accounts in this list yet." : "Create your first field executive account to get started."}</p>
         {!hideCreateAction && onCreateClick && (
           <button type="button" className="btn-primary" onClick={onCreateClick}>
             + Create Account
@@ -510,12 +639,14 @@ export function ExecutiveTable({
             <tr>
               <th>Name</th>
               <th>Contact</th>
+              <th>Role</th>
+              {showAssignedManagersColumn && <th>Assigned Managers</th>}
               <th>State / UT</th>
               <th>Work Location / Place</th>
               <th>Department</th>
               <th>Login</th>
               <th>Logout</th>
-              <th>Status</th>
+              {showStatusColumn && <th>Status</th>}
             </tr>
           </thead>
           <tbody>
@@ -549,6 +680,22 @@ export function ExecutiveTable({
                   </div>
                 </td>
                 <td>
+                  <span className={`role-pill role-pill--${executive.role}`}>
+                    {executive.role === "manager" ? "Manager" : "Executive"}
+                  </span>
+                </td>
+                {showAssignedManagersColumn && (
+                  <td>
+                    <div className="meta-cell">
+                      <span>
+                        {executive.manager_names?.join(", ") ??
+                          executive.manager_name ??
+                          "Unassigned"}
+                      </span>
+                    </div>
+                  </td>
+                )}
+                <td>
                   <div className="meta-cell">
                     <span>{executive.state ?? "—"}</span>
                   </div>
@@ -569,11 +716,17 @@ export function ExecutiveTable({
                 </td>
                 <td className="nowrap">{formatDateTime(executive.last_login)}</td>
                 <td className="nowrap">{formatDateTime(executive.last_logout)}</td>
-                <td>
-                  <span className={`badge ${executive.is_active ? "active" : "inactive"}`}>
-                    {executive.is_active ? "Active" : "Inactive"}
-                  </span>
-                </td>
+                {showStatusColumn && (
+                  <td>
+                    {executive.role === "executive" ? (
+                      <span className={`badge ${executive.is_active ? "active" : "inactive"}`}>
+                        {executive.is_active ? "Active" : "Inactive"}
+                      </span>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                )}
               </tr>
             );
             })}

@@ -4,8 +4,23 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="${ROOT}/config/api.env"
 
+detect_lan_ip() {
+  local ip=""
+  for iface in en0 en1 en2; do
+    ip="$(ipconfig getifaddr "${iface}" 2>/dev/null || true)"
+    if [[ -n "${ip}" && "${ip}" != 127.* ]]; then
+      echo "${ip}"
+      return 0
+    fi
+  done
+  echo "127.0.0.1"
+}
+
 if [[ ! -f "${ENV_FILE}" ]]; then
+  DETECTED_IP="$(detect_lan_ip)"
   cp "${ROOT}/config/api.env.example" "${ENV_FILE}"
+  perl -0pi -e 's/^GEONEXIS_API_HOST_LAN=.*/GEONEXIS_API_HOST_LAN='"${DETECTED_IP}"'/' "${ENV_FILE}"
+  echo "Created ${ENV_FILE} with GEONEXIS_API_HOST_LAN=${DETECTED_IP}"
 fi
 
 "${ROOT}/scripts/sync-api-config.sh"

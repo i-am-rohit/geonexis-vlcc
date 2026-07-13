@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -23,6 +23,11 @@ class ActivityTrackingService:
         self.db = db
         self.activity_repository = UserActivityRepository(db)
         self.checkin_repository = CheckInRepository(db)
+
+    @staticmethod
+    def _day_bounds(now: datetime) -> tuple[datetime, datetime]:
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        return start, start + timedelta(days=1)
 
     def record_activity(
         self,
@@ -52,14 +57,22 @@ class ActivityTrackingService:
     def record_login(self, user: User) -> None:
         now = datetime.now(timezone.utc)
         user.last_login = now
-        self.record_activity(user, ActivityType.LOGIN)
+        day_start, day_end = self._day_bounds(now)
+        if not self.activity_repository.exists_for_user_on_day(
+            user.id, ActivityType.LOGIN.value, day_start, day_end
+        ):
+            self.record_activity(user, ActivityType.LOGIN, occurred_at=now)
         self.db.add(user)
         self.db.commit()
 
     def record_logout(self, user: User) -> None:
         now = datetime.now(timezone.utc)
         user.last_logout = now
-        self.record_activity(user, ActivityType.LOGOUT)
+        day_start, day_end = self._day_bounds(now)
+        if not self.activity_repository.exists_for_user_on_day(
+            user.id, ActivityType.LOGOUT.value, day_start, day_end
+        ):
+            self.record_activity(user, ActivityType.LOGOUT, occurred_at=now)
         self.db.add(user)
         self.db.commit()
 

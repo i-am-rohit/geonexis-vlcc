@@ -33,6 +33,12 @@ protocol APIClientProtocol {
         bearerToken: String?
     ) async throws -> Response
     func get<Response: Decodable>(path: String, bearerToken: String?) async throws -> Response
+    func patch<Body: Encodable, Response: Decodable>(
+        path: String,
+        body: Body,
+        bearerToken: String?
+    ) async throws -> Response
+    func delete<Response: Decodable>(path: String, bearerToken: String?) async throws -> Response
     func postMultipart<Response: Decodable>(
         path: String,
         fields: [String: String],
@@ -103,6 +109,40 @@ final class APIClient: APIClientProtocol {
         )
     }
 
+    func patch<Body: Encodable, Response: Decodable>(
+        path: String,
+        body: Body,
+        bearerToken: String? = nil
+    ) async throws -> Response {
+        try await performWithRetry(
+            baseResolver: { try await self.apiV1Base() },
+            requestBuilder: { base in
+            var request = URLRequest(url: base.appending(path: path))
+            request.httpMethod = "PATCH"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if let bearerToken {
+                request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+            }
+            request.httpBody = try self.encoder.encode(body)
+            return try await self.performData(for: request)
+            }
+        )
+    }
+
+    func delete<Response: Decodable>(path: String, bearerToken: String? = nil) async throws -> Response {
+        try await performWithRetry(
+            baseResolver: { try await self.apiV1Base() },
+            requestBuilder: { base in
+            var request = URLRequest(url: base.appending(path: path))
+            request.httpMethod = "DELETE"
+            if let bearerToken {
+                request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+            }
+            return try await self.performData(for: request)
+            }
+        )
+    }
+
     func postMultipart<Response: Decodable>(
         path: String,
         fields: [String: String],
@@ -134,6 +174,17 @@ final class APIClient: APIClientProtocol {
     /// Last resolved uploads base for relative selfie paths.
     static func uploadsBaseURL() -> URL? {
         UserDefaults.standard.string(forKey: "geonexis.apiBaseURL").flatMap(URL.init(string:))
+    }
+
+    static func mediaURL(for path: String?) -> URL? {
+        guard let path, !path.isEmpty else { return nil }
+        if path.hasPrefix("http://") || path.hasPrefix("https://") {
+            return URL(string: path)
+        }
+        guard let base = uploadsBaseURL() else { return nil }
+        let normalizedPath = path.hasPrefix("/") ? path : "/\(path)"
+        let baseString = base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return URL(string: "\(baseString)\(normalizedPath)")
     }
 
     private func performWithRetry<Response: Decodable>(

@@ -12,32 +12,87 @@ struct ExecutiveDashboardCard: Identifiable, Hashable {
     let systemImage: String
     let route: AppRoute
     let tint: Color
+    let moduleStatus: ModuleStatus
 
-    /// Central list of executive dashboard cards. Append entries to add more modules later.
+    enum ModuleStatus: String, Hashable {
+        case available = "Ready"
+        case partial = "Beta"
+        case comingSoon = "Coming Soon"
+    }
+
+    /// Executive home modules — keep in sync with `docs/EXECUTIVE_DASHBOARD_REQUIREMENTS.md`.
     static let catalog: [ExecutiveDashboardCard] = [
         ExecutiveDashboardCard(
             id: "start-work",
             title: "Start Work",
-            subtitle: "Check in, track hours, and end your day",
+            subtitle: "Begin and end your workday with a quick selfie",
             systemImage: "briefcase.fill",
             route: .executiveStartWork,
-            tint: AppTheme.primary
+            tint: AppTheme.primary,
+            moduleStatus: .available
         ),
         ExecutiveDashboardCard(
             id: "my-attendance",
             title: "My Attendance",
-            subtitle: "View history, filters, and working hours",
+            subtitle: "View your attendance history and working hours",
             systemImage: "calendar",
             route: .executiveMyAttendance,
-            tint: .green
+            tint: .green,
+            moduleStatus: .available
         ),
         ExecutiveDashboardCard(
             id: "meetings",
-            title: "Meetings",
-            subtitle: "Calendar, reminders, and meeting history",
-            systemImage: "video.fill",
+            title: "Meeting Assistant",
+            subtitle: "Record customer meetings and keep your notes",
+            systemImage: "person.2.wave.2.fill",
             route: .executiveMeetings,
-            tint: .purple
+            tint: .purple,
+            moduleStatus: .available
+        ),
+        ExecutiveDashboardCard(
+            id: "daily-tasks",
+            title: "Daily Task List",
+            subtitle: "See today's tasks and mark them complete",
+            systemImage: "checklist",
+            route: .executiveDailyTasks,
+            tint: .orange,
+            moduleStatus: .comingSoon
+        ),
+        ExecutiveDashboardCard(
+            id: "daily-summary",
+            title: "Daily Work Summary",
+            subtitle: "Review your day at a glance",
+            systemImage: "doc.text.fill",
+            route: .executiveDailySummary,
+            tint: .teal,
+            moduleStatus: .partial
+        ),
+        ExecutiveDashboardCard(
+            id: "notifications",
+            title: "Notifications",
+            subtitle: "Reminders and important updates",
+            systemImage: "bell.badge.fill",
+            route: .executiveNotifications,
+            tint: .pink,
+            moduleStatus: .comingSoon
+        ),
+        ExecutiveDashboardCard(
+            id: "profile",
+            title: "Employee Profile",
+            subtitle: "Your details, role, and account settings",
+            systemImage: "person.crop.circle.fill",
+            route: .profile,
+            tint: .indigo,
+            moduleStatus: .available
+        ),
+        ExecutiveDashboardCard(
+            id: "help",
+            title: "Help & Support",
+            subtitle: "Guides, FAQs, and contact support",
+            systemImage: "questionmark.circle.fill",
+            route: .executiveHelpSupport,
+            tint: .cyan,
+            moduleStatus: .comingSoon
         ),
     ]
 }
@@ -123,7 +178,10 @@ struct ExecutiveStartWorkView: View {
         }
         .navigationTitle("Start Work")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await viewModel.loadToday() }
+        .task {
+            await viewModel.loadToday()
+            await viewModel.syncPendingLocationsIfNeeded()
+        }
         .fullScreenCover(isPresented: $showSelfieCamera) {
             SelfieCameraView(image: $selfieImage)
         }
@@ -193,9 +251,9 @@ struct ExecutiveStartWorkView: View {
 
                 VStack(spacing: 8) {
                     attendanceRow(title: "Check-in", value: AttendanceFormatting.time(record.loginTime))
-                    attendanceRow(title: "Check-in place", value: record.loginPlace ?? "—")
+                    attendanceRow(title: "Check-in location", value: record.loginPlace ?? "—")
                     attendanceRow(title: "Check-out", value: AttendanceFormatting.time(record.logoutTime))
-                    attendanceRow(title: "Check-out place", value: record.logoutPlace ?? "—")
+                    attendanceRow(title: "Check-out location", value: record.logoutPlace ?? "—")
                     attendanceRow(title: "Working hours", value: AttendanceFormatting.duration(record.totalWorkingSeconds))
                 }
 
@@ -368,10 +426,10 @@ struct ExecutiveMyAttendanceView: View {
                         .clipShape(Capsule())
                 }
 
-                attendanceRow(title: "Login time", value: AttendanceFormatting.time(record.loginTime))
-                attendanceRow(title: "Login place", value: record.loginPlace ?? "—")
-                attendanceRow(title: "Logout time", value: AttendanceFormatting.time(record.logoutTime))
-                attendanceRow(title: "Logout place", value: record.logoutPlace ?? "—")
+                attendanceRow(title: "Check-in time", value: AttendanceFormatting.time(record.loginTime))
+                attendanceRow(title: "Check-in location", value: record.loginPlace ?? "—")
+                attendanceRow(title: "Check-out time", value: AttendanceFormatting.time(record.logoutTime))
+                attendanceRow(title: "Check-out location", value: record.logoutPlace ?? "—")
                 attendanceRow(title: "Working hours", value: AttendanceFormatting.duration(record.totalWorkingSeconds))
             }
         }
@@ -401,10 +459,10 @@ struct ExecutiveMyAttendanceView: View {
                     .background(statusColor.opacity(0.12))
                     .clipShape(Capsule())
             }
-            attendanceRow(title: "Login time", value: AttendanceFormatting.time(item.checkinTime))
-            attendanceRow(title: "Login place", value: item.checkinPlace ?? "—")
-            attendanceRow(title: "Logout time", value: AttendanceFormatting.time(item.checkoutTime))
-            attendanceRow(title: "Logout place", value: item.checkoutPlace ?? "—")
+            attendanceRow(title: "Check-in time", value: AttendanceFormatting.time(item.checkinTime))
+            attendanceRow(title: "Check-in location", value: item.checkinPlace ?? "—")
+            attendanceRow(title: "Check-out time", value: AttendanceFormatting.time(item.checkoutTime))
+            attendanceRow(title: "Check-out location", value: item.checkoutPlace ?? "—")
             attendanceRow(title: "Working hours", value: AttendanceFormatting.duration(item.totalWorkingSeconds))
         }
         .padding(12)
@@ -425,25 +483,39 @@ struct ExecutiveMyAttendanceView: View {
 // MARK: - Meetings placeholder
 
 struct ExecutiveMeetingsView: View {
+    @EnvironmentObject private var container: AppContainer
+
+    var body: some View {
+        ExecutiveMeetingsContent(meetingService: container.meetingService)
+    }
+}
+
+private struct ExecutiveMeetingsContent: View {
+    @StateObject private var viewModel: ExecutiveMeetingsViewModel
+
+    init(meetingService: MeetingServiceProtocol) {
+        _viewModel = StateObject(wrappedValue: ExecutiveMeetingsViewModel(meetingService: meetingService))
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 RoundedCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("Coming Soon", systemImage: "clock.badge.exclamationmark")
+                        Label("Meeting Assistant", systemImage: "person.2.wave.2.fill")
                             .font(.headline)
                             .foregroundStyle(AppTheme.primary)
-                        Text("Meetings will include calendar, reminders, join links, and history in a future release.")
+                        Text("Record meetings, capture live notes, and send them to your manager.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                 }
 
                 NavigationLink {
-                    MeetingView(viewModel: MeetingViewModel())
+                    CustomerListView()
                 } label: {
                     HStack {
-                        Label("Meeting prototype", systemImage: "waveform")
+                        Label("Start Meeting", systemImage: "mic.circle.fill")
                         Spacer()
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.semibold))
@@ -454,11 +526,207 @@ struct ExecutiveMeetingsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius))
                 }
                 .buttonStyle(.plain)
+
+                Text("Add a new customer with + then start the meeting to record and send notes to your manager.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+
+                if viewModel.isLoading {
+                    ProgressView("Loading meetings...")
+                } else if let error = viewModel.errorMessage {
+                    Text(error).foregroundStyle(.red).font(.footnote)
+                } else if viewModel.meetings.isEmpty {
+                    Text("No meeting history yet.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Recent Meetings")
+                            .font(.headline)
+                        ForEach(viewModel.meetings) { meeting in
+                            meetingRow(meeting)
+                        }
+                    }
+                }
             }
             .padding()
         }
-        .navigationTitle("Meetings")
+        .navigationTitle("Meeting Assistant")
         .navigationBarTitleDisplayMode(.inline)
+        .task { await viewModel.load() }
+    }
+
+    private func meetingRow(_ meeting: MeetingDTO) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(meeting.customerName ?? "Customer")
+                .font(.subheadline.weight(.semibold))
+            Text(meeting.meetingDate)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if let notes = meeting.transcript?.transcriptText {
+                Text(notes)
+                    .font(.caption)
+                    .lineLimit(3)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.tertiarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+// MARK: - Daily Work Summary
+
+struct ExecutiveDailySummaryView: View {
+    @EnvironmentObject private var container: AppContainer
+    @State private var record: AttendanceRecord?
+    @State private var isLoading = true
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if isLoading {
+                    ProgressView("Loading today's summary...")
+                } else if let record {
+                    RoundedCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Today's Work Summary")
+                                .font(.headline)
+                            summaryRow("Check-in", AttendanceFormatting.time(record.loginTime))
+                            summaryRow("Check-in location", record.loginPlace ?? "—")
+                            summaryRow("Check-out", AttendanceFormatting.time(record.logoutTime))
+                            summaryRow("Check-out location", record.logoutPlace ?? "—")
+                            summaryRow("Working hours", AttendanceFormatting.duration(record.totalWorkingSeconds))
+                            summaryRow("Status", statusLabel(record.status))
+                        }
+                    }
+                    Text("Full report export will be available in a future update.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("No attendance data for today.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding()
+        }
+        .navigationTitle("Daily Work Summary")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            isLoading = true
+            defer { isLoading = false }
+            record = try? await container.attendanceService.getToday()
+        }
+    }
+
+    private func summaryRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).font(.subheadline.weight(.semibold))
+            Spacer()
+            Text(value).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func statusLabel(_ status: AttendanceRecord.Status) -> String {
+        switch status {
+        case .notCheckedIn: return "Not started"
+        case .checkedIn: return "In progress"
+        case .completed: return "Completed"
+        }
+    }
+}
+
+// MARK: - Planned modules
+
+struct ExecutiveDailyTasksView: View {
+    var body: some View {
+        ExecutiveModulePlaceholder(
+            title: "Daily Task List",
+            icon: "checklist",
+            description: "View your assigned tasks and mark them complete.",
+            plannedFeatures: [
+                "Today's task list",
+                "Priority and due-time labels",
+                "Mark complete with optional notes",
+                "Works when you are back online",
+            ]
+        )
+        .navigationTitle("Daily Tasks")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct ExecutiveNotificationsView: View {
+    var body: some View {
+        ExecutiveModulePlaceholder(
+            title: "Notifications",
+            icon: "bell.badge.fill",
+            description: "Stay on schedule with helpful reminders and updates.",
+            plannedFeatures: [
+                "Start-of-day reminder",
+                "End-of-day reminder",
+                "Confirmation after check-in and check-out",
+                "Important workday alerts",
+            ]
+        )
+        .navigationTitle("Notifications")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct ExecutiveHelpSupportView: View {
+    var body: some View {
+        ExecutiveModulePlaceholder(
+            title: "Help & Support",
+            icon: "questionmark.circle.fill",
+            description: "Get help using Geonexis in the field.",
+            plannedFeatures: [
+                "Getting started guide",
+                "Check-in and check-out help",
+                "Meeting tips",
+                "Contact support",
+            ]
+        )
+        .navigationTitle("Help & Support")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct ExecutiveModulePlaceholder: View {
+    let title: String
+    let icon: String
+    let description: String
+    let plannedFeatures: [String]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                RoundedCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Coming Soon", systemImage: icon)
+                            .font(.headline)
+                            .foregroundStyle(AppTheme.primary)
+                        Text(description)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                RoundedCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Planned features")
+                            .font(.subheadline.weight(.semibold))
+                        ForEach(plannedFeatures, id: \.self) { feature in
+                            Label(feature, systemImage: "circle")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .padding()
+        }
     }
 }
 

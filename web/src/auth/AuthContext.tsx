@@ -17,6 +17,7 @@ interface AuthState {
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -84,9 +85,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearSession();
   }, [accessToken, refreshToken, clearSession]);
 
+  const refreshProfile = useCallback(async () => {
+    if (!accessToken) return;
+    const profile = await api.me(accessToken);
+    if (profile.role !== "manager" && profile.role !== "super_admin") {
+      clearSession();
+      return;
+    }
+    setUser(profile);
+  }, [accessToken, clearSession]);
+
   const value = useMemo(
-    () => ({ user, accessToken, refreshToken, loading, login, logout }),
-    [user, accessToken, refreshToken, loading, login, logout],
+    () => ({ user, accessToken, refreshToken, loading, login, logout, refreshProfile }),
+    [user, accessToken, refreshToken, loading, login, logout, refreshProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

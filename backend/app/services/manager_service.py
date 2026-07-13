@@ -6,15 +6,19 @@ from datetime import date
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.password import hash_password
 from app.models.entities import User
+from app.repositories.executive_assignment_repository import ExecutiveAssignmentRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import (
     ActivityDaySummary,
     CreateUserRequest,
     ExecutiveResponse,
+    ManagerTeamMemberResponse,
+    ManagerTeamResponse,
     UpdateUserRequest,
     UserActivitySummaryResponse,
     UserTrackResponse,
@@ -29,10 +33,58 @@ class ManagerService:
     def __init__(self, db: Session) -> None:
         self.db = db
         self.user_repository = UserRepository(db)
+        self.assignment_repository = ExecutiveAssignmentRepository(db)
         self.activity_tracking = ActivityTrackingService(db)
 
+    def _get_default_admin_manager(self) -> User:
+        admin_manager = self.user_repository.get_default_admin_manager()
+        if not admin_manager:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Default admin manager is not configured",
+            )
+        return admin_manager
+
+    def _validate_manager_assignment(self, target_role: str, assigned_manager: User) -> None:
+        if target_role == UserRole.MANAGER.value:
+            if assigned_manager.role != UserRole.SUPER_ADMIN.value:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Managers must be assigned to the admin manager",
+                )
+            return
+
+        if assigned_manager.role != UserRole.MANAGER.value:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Assigned manager not found",
+            )
+
+    def _is_executive_assigned_to_manager(self, executive_id: UUID, manager_id: UUID) -> bool:
+        return self.assignment_repository.is_assigned(executive_id=executive_id, manager_id=manager_id)
+
+    def _executive_manager_fields(self, user: User) -> dict:
+        if user.role != UserRole.EXECUTIVE.value:
+            manager_name = user.manager.full_name if user.manager else None
+            return {
+                "manager_id": user.manager_id,
+                "manager_name": manager_name,
+                "manager_ids": [user.manager_id] if user.manager_id else [],
+                "manager_names": [manager_name] if manager_name else [],
+            }
+
+        managers = self.assignment_repository.list_managers_for_executive(user.id)
+        manager_ids = [manager.id for manager in managers]
+        manager_names = [manager.full_name for manager in managers]
+        return {
+            "manager_id": manager_ids[0] if manager_ids else None,
+            "manager_name": ", ".join(manager_names) if manager_names else None,
+            "manager_ids": manager_ids,
+            "manager_names": manager_names,
+        }
+
     def _to_executive_response(self, user: User) -> ExecutiveResponse:
-        manager_name = user.manager.full_name if user.manager else None
+        manager_fields = self._executive_manager_fields(user)
         latest_checkin = self.activity_tracking.get_latest_checkin(user.id)
         checkin_time = latest_checkin.checkin_time if latest_checkin else None
         checkout_time = latest_checkin.checkout_time if latest_checkin else None
@@ -49,8 +101,6 @@ class ManagerService:
             designation=user.designation,
             state=user.state,
             work_location=user.work_location,
-            manager_id=user.manager_id,
-            manager_name=manager_name,
             is_active=user.is_active,
             last_login=user.last_login,
             last_logout=user.last_logout,
@@ -58,11 +108,15 @@ class ManagerService:
             checkout_time=checkout_time,
             is_checked_in=is_checked_in,
             created_at=user.created_at,
+            **manager_fields,
         )
 
     def list_executives(self, actor: User) -> list[ExecutiveResponse]:
         if actor.role == UserRole.SUPER_ADMIN.value:
-            users = self.user_repository.list_executives(include_managers=True)
+            users = self.user_repository.list_executives(
+                include_managers=True,
+                include_super_admins=False,
+            )
         elif actor.role == UserRole.MANAGER.value:
             users = self.user_repository.list_executives(manager_id=actor.id)
         else:
@@ -70,13 +124,16 @@ class ManagerService:
         return [self._to_executive_response(user) for user in users]
 
     def create_user(self, actor: User, payload: CreateUserRequest) -> ExecutiveResponse:
-        if actor.role not in {UserRole.MANAGER.value, UserRole.SUPER_ADMIN.value}:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient role")
-
-        if payload.role == UserRole.MANAGER.value and actor.role != UserRole.SUPER_ADMIN.value:
+        if actor.role == UserRole.MANAGER.value:
+            if payload.role != UserRole.EXECUTIVE.value:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Managers can only create executive accounts",
+                )
+        elif actor.role != UserRole.SUPER_ADMIN.value:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only super admin can create manager accounts",
+                detail="Insufficient role",
             )
 
         if self.user_repository.get_by_email(payload.email):
@@ -87,23 +144,110 @@ class ManagerService:
                 detail="Employee ID already exists",
             )
 
+        email = payload.email.strip().lower()
+        employee_id = payload.employee_id.strip()
+        deleted_user = self.user_repository.get_by_employee_id_including_deleted(employee_id)
+        if deleted_user and deleted_user.is_deleted:
+            email_owner = self.user_repository.get_by_email_including_deleted(email)
+            if email_owner and email_owner.id != deleted_user.id:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Email already exists",
+                )
+            return self._reactivate_deleted_user(actor, deleted_user, payload, email=email)
+
         manager_id: UUID | None = None
-        if payload.role == UserRole.EXECUTIVE.value:
-            if actor.role == UserRole.MANAGER.value:
-                manager_id = actor.id
-            elif payload.manager_id is not None:
+        initial_executive_manager_id: UUID | None = None
+        if actor.role == UserRole.MANAGER.value:
+            initial_executive_manager_id = actor.id
+        elif payload.role == UserRole.MANAGER.value:
+            if payload.manager_id is not None:
                 assigned_manager = self.user_repository.get_active_by_id(payload.manager_id)
-                if not assigned_manager or assigned_manager.role != UserRole.MANAGER.value:
+                if not assigned_manager:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Assigned manager not found",
+                        detail="Assigned admin manager not found",
                     )
+                self._validate_manager_assignment(payload.role, assigned_manager)
                 manager_id = assigned_manager.id
+            else:
+                manager_id = self._get_default_admin_manager().id
+        elif payload.role == UserRole.EXECUTIVE.value and payload.manager_id is not None:
+            assigned_manager = self.user_repository.get_active_by_id(payload.manager_id)
+            if not assigned_manager:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Assigned manager not found",
+                )
+            self._validate_manager_assignment(payload.role, assigned_manager)
+            initial_executive_manager_id = assigned_manager.id
 
-        user = self.user_repository.create(
-            employee_id=payload.employee_id,
+        try:
+            user = self.user_repository.create(
+                employee_id=payload.employee_id,
+                full_name=payload.full_name,
+                email=payload.email.strip().lower(),
+                phone=payload.phone,
+                password_hash=hash_password(payload.password),
+                role=payload.role,
+                department=payload.department,
+                designation=payload.designation,
+                state=payload.state,
+                work_location=payload.work_location,
+                manager_id=manager_id,
+                is_active=True,
+            )
+            if initial_executive_manager_id is not None:
+                self.assignment_repository.assign(
+                    executive_id=user.id,
+                    manager_id=initial_executive_manager_id,
+                )
+                self.db.commit()
+        except IntegrityError as exc:
+            self.db.rollback()
+            raise self._conflict_from_integrity_error(exc) from exc
+
+        user = self.user_repository.get_by_id_with_manager(user.id) or user
+        return self._to_executive_response(user)
+
+    def _conflict_from_integrity_error(self, exc: IntegrityError) -> HTTPException:
+        message = str(getattr(exc, "orig", exc)).lower()
+        if "employee_id" in message:
+            detail = "Employee ID already exists"
+        elif "email" in message:
+            detail = "Email already exists"
+        else:
+            detail = "Account already exists"
+        return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+    def _reactivate_deleted_user(
+        self,
+        actor: User,
+        deleted_user: User,
+        payload: CreateUserRequest,
+        *,
+        email: str,
+    ) -> ExecutiveResponse:
+        manager_id: UUID | None = None
+        initial_executive_manager_id: UUID | None = None
+        if actor.role == UserRole.MANAGER.value:
+            initial_executive_manager_id = actor.id
+        elif payload.role == UserRole.MANAGER.value:
+            manager_id = self._get_default_admin_manager().id
+        elif payload.manager_id is not None:
+            assigned_manager = self.user_repository.get_active_by_id(payload.manager_id)
+            if not assigned_manager:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Assigned manager not found",
+                )
+            self._validate_manager_assignment(payload.role, assigned_manager)
+            initial_executive_manager_id = assigned_manager.id
+
+        self.user_repository.update(
+            deleted_user,
             full_name=payload.full_name,
-            email=payload.email.strip().lower(),
+            email=email,
             phone=payload.phone,
             password_hash=hash_password(payload.password),
             role=payload.role,
@@ -113,16 +257,33 @@ class ManagerService:
             work_location=payload.work_location,
             manager_id=manager_id,
             is_active=True,
+            is_deleted=False,
+            deleted_at=None,
+            face_embedding_path=None,
+            last_login=None,
+            last_logout=None,
         )
-        user = self.user_repository.get_by_id_with_manager(user.id) or user
-        return self._to_executive_response(user)
+
+        if payload.role == UserRole.EXECUTIVE.value:
+            self.assignment_repository.clear_executive_assignments(deleted_user.id)
+            if initial_executive_manager_id is not None:
+                self.assignment_repository.assign(
+                    executive_id=deleted_user.id,
+                    manager_id=initial_executive_manager_id,
+                )
+                self.db.commit()
+
+        refreshed = self.user_repository.get_by_id_with_manager(deleted_user.id) or deleted_user
+        return self._to_executive_response(refreshed)
 
     def _ensure_can_manage_target(self, actor: User, target: User, *, allow_self: bool = False) -> None:
         if not allow_self and target.id == actor.id:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot modify your own account here")
 
         if actor.role == UserRole.MANAGER.value:
-            if target.role != UserRole.EXECUTIVE.value or target.manager_id != actor.id:
+            if target.role != UserRole.EXECUTIVE.value or not self._is_executive_assigned_to_manager(
+                target.id, actor.id
+            ):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Managers can only manage their own executives",
@@ -136,8 +297,11 @@ class ManagerService:
             )
 
     def update_user(self, actor: User, user_id: UUID, payload: UpdateUserRequest) -> ExecutiveResponse:
-        if actor.role not in {UserRole.MANAGER.value, UserRole.SUPER_ADMIN.value}:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient role")
+        if actor.role != UserRole.SUPER_ADMIN.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only super admin can update accounts",
+            )
 
         target = self.user_repository.get_active_by_id(user_id)
         if not target:
@@ -164,7 +328,24 @@ class ManagerService:
             updates["state"] = payload.state or None
         if payload.work_location is not None:
             updates["work_location"] = payload.work_location or None
-        if payload.manager_id is not None and target.role == UserRole.EXECUTIVE.value:
+        if "manager_id" in payload.model_fields_set and target.role == UserRole.MANAGER.value:
+            if actor.role != UserRole.SUPER_ADMIN.value:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Only super admin can reassign reporting managers",
+                )
+            if payload.manager_id:
+                assigned_manager = self.user_repository.get_active_by_id(payload.manager_id)
+                if not assigned_manager:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Assigned manager not found",
+                    )
+                self._validate_manager_assignment(target.role, assigned_manager)
+                updates["manager_id"] = assigned_manager.id
+            else:
+                updates["manager_id"] = self._get_default_admin_manager().id
+        if "manager_id" in payload.model_fields_set and target.role == UserRole.EXECUTIVE.value:
             if actor.role != UserRole.SUPER_ADMIN.value:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
@@ -172,29 +353,39 @@ class ManagerService:
                 )
             if payload.manager_id:
                 assigned_manager = self.user_repository.get_active_by_id(payload.manager_id)
-                if not assigned_manager or assigned_manager.role != UserRole.MANAGER.value:
+                if not assigned_manager:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="Assigned manager not found",
                     )
-                updates["manager_id"] = assigned_manager.id
+                self._validate_manager_assignment(target.role, assigned_manager)
+                self.assignment_repository.assign(
+                    executive_id=target.id,
+                    manager_id=assigned_manager.id,
+                )
             else:
-                updates["manager_id"] = None
+                self.assignment_repository.clear_executive_assignments(target.id)
         if payload.is_active is not None:
             updates["is_active"] = payload.is_active
         if payload.password:
             updates["password_hash"] = hash_password(payload.password)
 
-        if not updates:
+        if not updates and "manager_id" not in payload.model_fields_set:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No changes provided")
 
-        self.user_repository.update(target, **updates)
+        if updates:
+            self.user_repository.update(target, **updates)
+        elif "manager_id" in payload.model_fields_set and target.role == UserRole.EXECUTIVE.value:
+            self.db.commit()
         refreshed = self.user_repository.get_by_id_with_manager(target.id) or target
         return self._to_executive_response(refreshed)
 
     def delete_user(self, actor: User, user_id: UUID) -> None:
-        if actor.role not in {UserRole.MANAGER.value, UserRole.SUPER_ADMIN.value}:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient role")
+        if actor.role != UserRole.SUPER_ADMIN.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only super admin can delete accounts",
+            )
 
         target = self.user_repository.get_active_by_id(user_id)
         if not target:
@@ -202,13 +393,7 @@ class ManagerService:
         if target.id == actor.id:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot delete your own account")
 
-        if actor.role == UserRole.MANAGER.value:
-            if target.role != UserRole.EXECUTIVE.value or target.manager_id != actor.id:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Managers can only delete their own executives",
-                )
-        elif target.role == UserRole.SUPER_ADMIN.value:
+        if target.role == UserRole.SUPER_ADMIN.value:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Super admin accounts cannot be deleted",
@@ -222,13 +407,23 @@ class ManagerService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
         if actor.role == UserRole.MANAGER.value:
-            if target.role != UserRole.EXECUTIVE.value or target.manager_id != actor.id:
+            if target.role != UserRole.EXECUTIVE.value or not self._is_executive_assigned_to_manager(
+                target.id, actor.id
+            ):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Managers can only track their own executives",
                 )
         elif actor.role != UserRole.SUPER_ADMIN.value:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient role")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only manager can view executive activity",
+            )
+        elif target.role != UserRole.EXECUTIVE.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Activity is available for executives only",
+            )
 
         from datetime import datetime, timedelta, timezone
 
@@ -326,13 +521,23 @@ class ManagerService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
         if actor.role == UserRole.MANAGER.value:
-            if target.role != UserRole.EXECUTIVE.value or target.manager_id != actor.id:
+            if target.role != UserRole.EXECUTIVE.value or not self._is_executive_assigned_to_manager(
+                target.id, actor.id
+            ):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Managers can only track their own executives",
                 )
         elif actor.role != UserRole.SUPER_ADMIN.value:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient role")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only manager can view executive activity",
+            )
+        elif target.role != UserRole.EXECUTIVE.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Activity is available for executives only",
+            )
 
         from datetime import datetime, timedelta, timezone
 
@@ -410,7 +615,9 @@ class ManagerService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
         if actor.role == UserRole.MANAGER.value:
-            if target.role != UserRole.EXECUTIVE.value or target.manager_id != actor.id:
+            if target.role != UserRole.EXECUTIVE.value or not self._is_executive_assigned_to_manager(
+                target.id, actor.id
+            ):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Managers can only close check-ins for their own executives",
@@ -425,3 +632,105 @@ class ManagerService:
         self.activity_tracking.close_open_checkin(target)
         refreshed = self.user_repository.get_by_id_with_manager(target.id) or target
         return self._to_executive_response(refreshed)
+
+    def get_manager_team(self, actor: User, manager_id: UUID) -> ManagerTeamResponse:
+        if actor.role != UserRole.SUPER_ADMIN.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only super admin can manage manager teams",
+            )
+
+        manager = self.user_repository.get_active_by_id(manager_id)
+        if not manager or manager.role != UserRole.MANAGER.value:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Manager not found")
+
+        assigned_ids = set(self.assignment_repository.list_executive_ids_for_manager(manager_id))
+        executives = self.user_repository.list_executives()
+        members: list[ManagerTeamMemberResponse] = []
+        for executive in executives:
+            if executive.role != UserRole.EXECUTIVE.value:
+                continue
+            response = self._to_executive_response(executive)
+            members.append(ManagerTeamMemberResponse(**response.model_dump(), is_assigned=executive.id in assigned_ids))
+
+        return ManagerTeamResponse(manager=self._to_executive_response(manager), executives=members)
+
+    def assign_executive_to_manager(self, actor: User, manager_id: UUID, executive_id: UUID) -> ManagerTeamResponse:
+        if actor.role != UserRole.SUPER_ADMIN.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only super admin can assign executives",
+            )
+
+        manager = self.user_repository.get_active_by_id(manager_id)
+        if not manager or manager.role != UserRole.MANAGER.value:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Manager not found")
+
+        executive = self.user_repository.get_active_by_id(executive_id)
+        if not executive or executive.role != UserRole.EXECUTIVE.value:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Executive not found")
+
+        self.assignment_repository.assign(executive_id=executive.id, manager_id=manager.id)
+        self.db.commit()
+        return self.get_manager_team(actor, manager_id)
+
+    def unassign_executive_from_manager(
+        self, actor: User, manager_id: UUID, executive_id: UUID
+    ) -> ManagerTeamResponse:
+        if actor.role != UserRole.SUPER_ADMIN.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only super admin can unassign executives",
+            )
+
+        manager = self.user_repository.get_active_by_id(manager_id)
+        if not manager or manager.role != UserRole.MANAGER.value:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Manager not found")
+
+        executive = self.user_repository.get_active_by_id(executive_id)
+        if not executive or executive.role != UserRole.EXECUTIVE.value:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Executive not found")
+
+        self.assignment_repository.unassign(executive_id=executive.id, manager_id=manager.id)
+        self.db.commit()
+        return self.get_manager_team(actor, manager_id)
+
+    def bulk_assign_executives_to_manager(
+        self,
+        actor: User,
+        manager_id: UUID,
+        executive_ids: list[UUID],
+        *,
+        assign: bool,
+    ) -> ManagerTeamResponse:
+        if actor.role != UserRole.SUPER_ADMIN.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only super admin can assign executives",
+            )
+
+        manager = self.user_repository.get_active_by_id(manager_id)
+        if not manager or manager.role != UserRole.MANAGER.value:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Manager not found")
+
+        unique_ids = list(dict.fromkeys(executive_ids))
+        for executive_id in unique_ids:
+            executive = self.user_repository.get_active_by_id(executive_id)
+            if not executive or executive.role != UserRole.EXECUTIVE.value:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Executive not found: {executive_id}",
+                )
+            if assign:
+                self.assignment_repository.assign(
+                    executive_id=executive.id,
+                    manager_id=manager.id,
+                )
+            else:
+                self.assignment_repository.unassign(
+                    executive_id=executive.id,
+                    manager_id=manager.id,
+                )
+
+        self.db.commit()
+        return self.get_manager_team(actor, manager_id)

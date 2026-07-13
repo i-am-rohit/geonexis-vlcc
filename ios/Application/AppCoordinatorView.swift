@@ -4,6 +4,8 @@ struct AppCoordinatorView: View {
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var authSession: AuthSession
     @StateObject private var router = AppRouter()
+    @State private var isBootstrapping = true
+    @State private var promptFaceLogin = false
 
     var body: some View {
         NavigationStack(path: $router.path) {
@@ -13,19 +15,32 @@ struct AppCoordinatorView: View {
                 }
         }
         .environmentObject(router)
+        .task {
+            let restored = await container.authService.restoreSessionIfPossible()
+            promptFaceLogin = !restored
+            isBootstrapping = false
+        }
     }
 
     /// After login, shows role-specific home automatically. Login screen has no role selector.
     @ViewBuilder
     private var rootView: some View {
-        if let user = authSession.currentUser {
-            if user.role == .executive && !user.faceEnrolled {
-                FaceEnrollmentView()
+        if isBootstrapping {
+            ProgressView("Loading...")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let user = authSession.currentUser {
+            if user.role == .executive && user.needsProfileSetup {
+                ExecutiveOnboardingView()
             } else {
                 destination(for: user.role.homeRoute)
             }
         } else {
-            LoginView(viewModel: LoginViewModel(authService: container.authService))
+            LoginView(
+                viewModel: LoginViewModel(
+                    authService: container.authService,
+                    promptFaceLogin: promptFaceLogin
+                )
+            )
         }
     }
 
@@ -33,7 +48,9 @@ struct AppCoordinatorView: View {
     private func destination(for route: AppRoute) -> some View {
         switch route {
         case .login:
-            LoginView(viewModel: LoginViewModel(authService: container.authService))
+            LoginView(
+                viewModel: LoginViewModel(authService: container.authService, promptFaceLogin: false)
+            )
         case .executiveHome:
             ExecutiveHomeView()
         case .executiveStartWork:
@@ -42,17 +59,24 @@ struct AppCoordinatorView: View {
             ExecutiveMyAttendanceView()
         case .executiveMeetings:
             ExecutiveMeetingsView()
+        case .executiveDailyTasks:
+            ExecutiveDailyTasksView()
+        case .executiveDailySummary:
+            ExecutiveDailySummaryView()
+        case .executiveNotifications:
+            ExecutiveNotificationsView()
+        case .executiveHelpSupport:
+            ExecutiveHelpSupportView()
         case .managerDashboard:
             ManagerDashboardView()
         case .managerExecutiveTrack(let executiveId):
             ManagerExecutiveTrackView(executiveId: executiveId)
         case .superAdminDashboard:
             ManagerDashboardView()
-                .navigationTitle("Super Admin")
         case .customerList:
             CustomerListView()
         case .meeting:
-            MeetingView(viewModel: MeetingViewModel())
+            MeetingView()
         case .meetingHistory:
             MeetingHistoryView()
         case .profile:

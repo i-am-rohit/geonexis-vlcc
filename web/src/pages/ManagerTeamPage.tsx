@@ -1,5 +1,6 @@
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ExecutiveTable } from "../components/ManagerComponents";
+import { LoadingSpinner } from "../components/LoadingSpinner";
 import type { Executive } from "../types";
 
 interface ManagerTeamPageProps {
@@ -9,16 +10,34 @@ interface ManagerTeamPageProps {
   onSelectExecutive: (executive: Executive) => void;
 }
 
+function isAssignedToManager(executive: Executive, managerId: string) {
+  if (executive.manager_ids?.includes(managerId)) return true;
+  return executive.manager_id === managerId;
+}
+
 export function ManagerTeamPage({
   manager,
   executives,
   onBack,
   onSelectExecutive,
 }: ManagerTeamPageProps) {
-  const teamExecutives = useMemo(
-    () => executives.filter((user) => user.role === "executive" && user.manager_id === manager.id),
-    [executives, manager.id],
-  );
+  const [teamExecutives, setTeamExecutives] = useState<Executive[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadTeam = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    const assigned = executives.filter(
+      (user) => user.role === "executive" && isAssignedToManager(user, manager.id),
+    );
+    setTeamExecutives(assigned);
+    setLoading(false);
+  }, [executives, manager.id]);
+
+  useEffect(() => {
+    loadTeam();
+  }, [loadTeam]);
 
   const stats = useMemo(() => {
     const active = teamExecutives.filter((executive) => executive.is_active).length;
@@ -46,7 +65,7 @@ export function ManagerTeamPage({
                 {manager.employee_id} · {manager.email}
               </p>
               <p className="track-page__hint">
-                Executive activity for this manager&apos;s field team — select an executive to open full track details.
+                Assign executives from the Executives tab using each row&apos;s manager dropdown.
               </p>
             </div>
           </div>
@@ -55,7 +74,7 @@ export function ManagerTeamPage({
 
       <section className="stats-grid">
         <article className="stat-card glass-card">
-          <span className="stat-label">Team Executives</span>
+          <span className="stat-label">Assigned Executives</span>
           <strong className="stat-value">{stats.total}</strong>
         </article>
         <article className="stat-card glass-card">
@@ -74,27 +93,37 @@ export function ManagerTeamPage({
             <h2>Executive Activity</h2>
             <p className="panel-subtitle">
               {teamExecutives.length === 0
-                ? "No executives are assigned to this manager yet."
+                ? "No executives assigned to this manager yet."
                 : "Click an executive row to view attendance, routes, and daily activity."}
             </p>
           </div>
         </div>
 
-        {teamExecutives.length === 0 ? (
+        {loading && <LoadingSpinner label="Loading team activity..." />}
+        {error && (
+          <div className="alert alert-error" role="alert">
+            {error}
+          </div>
+        )}
+        {!loading && !error && teamExecutives.length === 0 ? (
           <div className="empty-state manage-empty">
             <div className="empty-state__icon">👥</div>
             <h3>No assigned executives</h3>
             <p>
-              Assign executives to this manager when creating or editing executive accounts in Manage Accounts.
+              Go to Dashboard → Executives and use the manager dropdown on each executive row to assign
+              them here. An executive can be assigned to multiple managers.
             </p>
           </div>
         ) : (
-          <ExecutiveTable
-            executives={teamExecutives}
-            totalCount={teamExecutives.length}
-            onSelectExecutive={onSelectExecutive}
-            hideCreateAction
-          />
+          !loading &&
+          !error && (
+            <ExecutiveTable
+              executives={teamExecutives}
+              totalCount={teamExecutives.length}
+              onSelectExecutive={onSelectExecutive}
+              hideCreateAction
+            />
+          )
         )}
       </section>
     </div>

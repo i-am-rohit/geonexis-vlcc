@@ -14,7 +14,7 @@ interface ManagerLayoutProps {
 }
 
 export function ManagerLayout({ currentPage, onNavigate, onRefresh, children }: ManagerLayoutProps) {
-  const { user, logout } = useAuth();
+  const { user, accessToken, logout, refreshProfile } = useAuth();
   const [showProfile, setShowProfile] = useState(false);
 
   return (
@@ -48,7 +48,16 @@ export function ManagerLayout({ currentPage, onNavigate, onRefresh, children }: 
 
       <main className="content page-container">{children}</main>
 
-      {showProfile && user && <ProfileModal user={user} onClose={() => setShowProfile(false)} />}
+      {showProfile && user && accessToken && (
+        <ProfileModal
+          user={user}
+          accessToken={accessToken}
+          onClose={() => setShowProfile(false)}
+          onPhotoUpdated={() => {
+            void refreshProfile();
+          }}
+        />
+      )}
     </div>
   );
 }

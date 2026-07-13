@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import CoreLocation
+import PhotosUI
 import UIKit
 
 enum TimeOfDayGreeting {
@@ -25,6 +26,7 @@ struct LoginView: View {
     @StateObject var viewModel: LoginViewModel
     @State private var showPassword = false
     @State private var rememberMe = true
+    @State private var selfieImage: UIImage?
 
     // MARK: - Layout Tokens
     /// Responsive sizing derived from screen dimensions.
@@ -67,19 +69,27 @@ struct LoginView: View {
         let contentScale: CGFloat
 
         init(width: CGFloat, height: CGFloat) {
-            self.width = width
-            self.height = height
-            self.compact = height < 760
-            self.horizontalPadding = max(16, width * 0.05)
-            self.contentWidth = width - 24
+            let safeWidth = max(width, 1)
+            let safeHeight = max(height, 1)
+            self.width = safeWidth
+            self.height = safeHeight
+            self.compact = safeHeight < 760
+            let rawHorizontalPadding = max(16, safeWidth * 0.05)
+            self.horizontalPadding = min(rawHorizontalPadding, max(0, (safeWidth - 1) / 2))
+            self.contentWidth = max(1, safeWidth - (self.horizontalPadding * 2))
             self.logoTopPadding = compact ? 8 : 12
             self.logoSize = compact ? 150 : 180
-            self.textLogoWidth = compact ? 260 : 320
+            self.textLogoWidth = min(compact ? 260 : 320, self.contentWidth)
             self.cardRadius = compact ? 14 : 16
             self.sectionSpacing = compact ? 8 : 10
             self.fieldVerticalPadding = compact ? 11 : 13
             self.buttonVerticalPadding = compact ? 12 : 14
-            self.contentScale = min(1.0, height / (compact ? 760.0 : 860.0))
+            let rawScale = min(1.0, safeHeight / (compact ? 760.0 : 860.0))
+            self.contentScale = rawScale.isFinite && rawScale > 0 ? rawScale : 1.0
+        }
+
+        var isValid: Bool {
+            width > 32 && height > 32
         }
     }
 
@@ -100,10 +110,26 @@ struct LoginView: View {
     var body: some View {
         GeometryReader { proxy in
             let layout = Layout(width: proxy.size.width, height: proxy.size.height)
-            let safeTop = proxy.safeAreaInsets.top
-            let safeBottom = proxy.safeAreaInsets.bottom
+            if layout.isValid {
+                loginContent(layout: layout, safeTop: proxy.safeAreaInsets.top, safeBottom: proxy.safeAreaInsets.bottom)
+                    .onAppear { viewModel.onAppear() }
+                    .fullScreenCover(isPresented: $viewModel.showSelfieCamera) {
+                        SelfieCameraView(image: $selfieImage)
+                    }
+                    .onChange(of: selfieImage) { _, image in
+                        guard let image else { return }
+                        Task { await viewModel.handleCapturedSelfie(image) }
+                        selfieImage = nil
+                    }
+            } else {
+                Color.clear
+            }
+        }
+    }
 
-            ZStack {
+    @ViewBuilder
+    private func loginContent(layout: Layout, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
+        ZStack {
                 // MARK: Background Layer
                 Image("bgImage")
                     .resizable()
@@ -127,7 +153,7 @@ struct LoginView: View {
                             .frame(maxWidth: .infinity)
                         Spacer(minLength: 0)
                     }
-                    .padding(.top, safeTop - 40)
+                    .padding(.top, max(0, safeTop - 40))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
                     // Container 2 — form pinned to bottom (above home indicator)
@@ -142,9 +168,8 @@ struct LoginView: View {
                 .scaleEffect(layout.contentScale, anchor: .top)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, layout.horizontalPadding)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Container 1: Logos
@@ -159,9 +184,8 @@ struct LoginView: View {
             Image("textLogo")
                 .resizable()
                 .scaledToFit()
-                .frame(width: layout.textLogoWidth)
+                .frame(maxWidth: max(1, layout.textLogoWidth))
         }
-        .frame(maxWidth: layout.contentWidth)
         .frame(maxWidth: .infinity)
     }
 
@@ -175,23 +199,42 @@ struct LoginView: View {
                     .font(.system(size: layout.compact ? 22 : 26, weight: .bold))
                     .foregroundColor(.white)
 
-                Text("Sign in to continue to Geonexis")
+                Text(viewModel.mode == .executive ? "Sign in with your employee ID" : "Sign in to continue to Geonexis")
                     .font(.system(size: layout.compact ? 15 : 17))
                     .foregroundColor(.white.opacity(0.8))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Email
-            inputField(
-                placeholder: "Email or Phone",
-                text: $viewModel.email,
-                icon: "envelope",
-                corner: layout.cardRadius,
-                verticalPadding: layout.fieldVerticalPadding
-            )
+            Picker("Sign in as", selection: $viewModel.mode) {
+                Text("Executive").tag(LoginMode.executive)
+                Text("Manager").tag(LoginMode.manager)
+            }
+            .pickerStyle(.segmented)
 
-            // Password
-            passwordField(layout: layout)
+            if viewModel.mode == .executive {
+                inputField(
+                    placeholder: "Employee ID",
+                    text: $viewModel.employeeId,
+                    icon: "person.text.rectangle",
+                    corner: layout.cardRadius,
+                    verticalPadding: layout.fieldVerticalPadding
+                )
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+
+                if viewModel.showPasswordField {
+                    passwordField(layout: layout, text: $viewModel.password)
+                }
+            } else {
+                inputField(
+                    placeholder: "Email",
+                    text: $viewModel.email,
+                    icon: "envelope",
+                    corner: layout.cardRadius,
+                    verticalPadding: layout.fieldVerticalPadding
+                )
+                passwordField(layout: layout, text: $viewModel.password)
+            }
 
             // Remember / Forgot
             HStack {
@@ -224,11 +267,11 @@ struct LoginView: View {
                     .clipShape(RoundedRectangle(cornerRadius: layout.cardRadius))
             }
 
-            // Sign In — role is detected from backend after login (no role picker on this screen).
+            // Sign In — executives use automatic face capture; managers use email/password.
             Button {
-                Task { await viewModel.submitLogin() }
+                viewModel.submitLogin()
             } label: {
-                Text("Sign In")
+                Text(viewModel.isLoading ? "Signing In..." : "Sign In")
                     .font(.system(size: layout.compact ? 19 : 22, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -242,6 +285,14 @@ struct LoginView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: layout.cardRadius))
                     .shadow(color: Color.blue.opacity(0.32), radius: 10, x: 0, y: 4)
+            }
+            .disabled(viewModel.isLoading)
+
+            if viewModel.mode == .executive && !viewModel.showPasswordField {
+                Text("Your photo is captured automatically when you sign in.")
+                    .font(.system(size: layout.compact ? 12 : 13))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             // OR divider
@@ -283,17 +334,17 @@ struct LoginView: View {
             .font(.system(size: layout.compact ? 13 : 15))
             .frame(maxWidth: .infinity, alignment: .center)
         }
-        .frame(maxWidth: layout.contentWidth)
+        .frame(maxWidth: .infinity)
     }
 
     /// Password field with lock icon and visibility toggle.
-    private func passwordField(layout: Layout) -> some View {
+    private func passwordField(layout: Layout, text: Binding<String>) -> some View {
         ZStack(alignment: .trailing) {
             Group {
                 if showPassword {
-                    TextField("Password", text: $viewModel.password)
+                    TextField("Password", text: text)
                 } else {
-                    SecureField("Password", text: $viewModel.password)
+                    SecureField("Password", text: text)
                 }
             }
             .textInputAutocapitalization(.never)
@@ -509,6 +560,7 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
     private var lastAutoTrackedCheckinTime: Date?
     private let geocoder = CLGeocoder()
     private let locationResolver = LocationResolver()
+    private let workSessionTracker = WorkSessionLocationTracker()
     private var isTrackingLocation = false
 
     init(attendanceService: AttendanceServiceProtocol) {
@@ -520,11 +572,16 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
         locationTrackTimer?.invalidate()
     }
 
+    func syncPendingLocationsIfNeeded() async {
+        await flushPendingLocationQueue()
+    }
+
     func loadToday() async {
         isLoading = true
         defer { isLoading = false }
         do {
             record = try await attendanceService.getToday()
+            await flushPendingLocationQueue()
             configureTimer()
             configureLocationTracking()
         } catch {
@@ -552,7 +609,7 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
             configureTimer()
             configureLocationTracking()
         } catch let error as APIClientError {
-            errorMessage = error.userMessage ?? "Check-in failed. Please try again."
+            errorMessage = FaceAuthErrorMapper.message(for: error) ?? error.userMessage ?? "Check-in failed. Please try again."
         } catch {
             errorMessage = "Check-in failed. Please allow camera/location permissions and try again."
         }
@@ -578,7 +635,7 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
             configureTimer()
             configureLocationTracking()
         } catch let error as APIClientError {
-            errorMessage = error.userMessage ?? "Checkout failed. Please try again."
+            errorMessage = FaceAuthErrorMapper.message(for: error) ?? error.userMessage ?? "Checkout failed. Please try again."
         } catch {
             errorMessage = "Checkout failed. Please allow camera/location permissions and try again."
         }
@@ -617,10 +674,10 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
         locationTrackTimer = nil
         guard record.status == .checkedIn else {
             lastAutoTrackedCheckinTime = nil
+            workSessionTracker.stop()
             return
         }
 
-        // Capture an initial route point once at the start of each check-in session.
         if let checkinTime = record.loginTime, lastAutoTrackedCheckinTime != checkinTime {
             lastAutoTrackedCheckinTime = checkinTime
             Task { @MainActor [weak self] in
@@ -628,12 +685,32 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
             }
         }
 
-        // Silent hourly GPS for managers — not shown to the executive.
-        locationTrackTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+        workSessionTracker.start { [weak self] location in
             guard let self else { return }
             Task { @MainActor in
-                await self.captureRoutePlace()
+                await self.uploadRoutePlace(location: location)
             }
+        }
+    }
+
+    private func uploadRoutePlace(location: CLLocation) async {
+        guard record.status == .checkedIn, !isTrackingLocation else { return }
+        isTrackingLocation = true
+        defer { isTrackingLocation = false }
+        do {
+            let address = try await reverseGeocode(location: location)
+            _ = try await attendanceService.trackLocation(
+                latitude: location.coordinate.latitude,
+                longitude: location.coordinate.longitude,
+                address: address
+            )
+        } catch {
+            let address = (try? await reverseGeocode(location: location)) ?? "Unknown Place"
+            LocationTrackQueue.enqueue(
+                latitude: location.coordinate.latitude,
+                longitude: location.coordinate.longitude,
+                address: address
+            )
         }
     }
 
@@ -643,14 +720,30 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
         defer { isTrackingLocation = false }
         do {
             let location = try await locationResolver.resolveCurrentLocation()
-            let address = try await reverseGeocode(location: location)
-            _ = try await attendanceService.trackLocation(
-                latitude: location.coordinate.latitude,
-                longitude: location.coordinate.longitude,
-                address: address
-            )
+            await uploadRoutePlace(location: location)
         } catch {
-            // Silent — route places are manager-only.
+            // Silent — queued on next successful capture.
+        }
+    }
+
+    private func flushPendingLocationQueue() async {
+        let pending = LocationTrackQueue.all()
+        guard !pending.isEmpty, record.status == .checkedIn else { return }
+        var synced: Set<UUID> = []
+        for item in pending {
+            do {
+                _ = try await attendanceService.trackLocation(
+                    latitude: item.latitude,
+                    longitude: item.longitude,
+                    address: item.address
+                )
+                synced.insert(item.id)
+            } catch {
+                break
+            }
+        }
+        if !synced.isEmpty {
+            LocationTrackQueue.remove(ids: synced)
         }
     }
 }
@@ -690,15 +783,26 @@ struct ExecutiveHomeView: View {
     }
 
     private var executiveHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("\(TimeOfDayGreeting.phrase()), \(authSession.currentUser?.fullName.components(separatedBy: " ").first ?? "there")")
-                .font(.title2.bold())
-            HStack(spacing: 8) {
-                Image(systemName: "person.text.rectangle")
-                    .foregroundStyle(.secondary)
-                Text("ID: \(authSession.currentUser?.employeeId ?? "--")")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        HStack(alignment: .center, spacing: 14) {
+            if let user = authSession.currentUser {
+                ProfileAvatarView(
+                    photoURL: user.profilePhotoURL,
+                    name: user.fullName,
+                    employeeId: user.employeeId,
+                    size: 52
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("\(TimeOfDayGreeting.phrase()), \(authSession.currentUser?.fullName.components(separatedBy: " ").first ?? "there")")
+                    .font(.title2.bold())
+                HStack(spacing: 8) {
+                    Image(systemName: "person.text.rectangle")
+                        .foregroundStyle(.secondary)
+                    Text("ID: \(authSession.currentUser?.employeeId ?? "--")")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -709,20 +813,35 @@ struct ExecutiveHomeView: View {
     }
 
     private func statusLabel(for card: ExecutiveDashboardCard) -> String? {
-        guard card.id == "start-work" else { return nil }
-        switch todayRecord?.status ?? .notCheckedIn {
-        case .notCheckedIn: return "Not checked in"
-        case .checkedIn: return "Checked in"
-        case .completed: return "Done"
+        if card.id == "start-work" {
+            switch todayRecord?.status ?? .notCheckedIn {
+            case .notCheckedIn: return "Not checked in"
+            case .checkedIn: return "Checked in"
+            case .completed: return "Done"
+            }
+        }
+        switch card.moduleStatus {
+        case .available:
+            return nil
+        case .partial:
+            return card.moduleStatus.rawValue
+        case .comingSoon:
+            return card.moduleStatus.rawValue
         }
     }
 
     private func statusColor(for card: ExecutiveDashboardCard) -> Color {
-        guard card.id == "start-work" else { return .secondary }
-        switch todayRecord?.status ?? .notCheckedIn {
-        case .notCheckedIn: return .orange
-        case .checkedIn: return .green
-        case .completed: return AppTheme.primary
+        if card.id == "start-work" {
+            switch todayRecord?.status ?? .notCheckedIn {
+            case .notCheckedIn: return .orange
+            case .checkedIn: return .green
+            case .completed: return AppTheme.primary
+            }
+        }
+        switch card.moduleStatus {
+        case .available: return .secondary
+        case .partial: return .orange
+        case .comingSoon: return .secondary
         }
     }
 }
@@ -860,80 +979,178 @@ private struct SystemSelfieCameraPicker: UIViewControllerRepresentable {
 }
 
 struct FaceEnrollmentView: View {
+    var body: some View {
+        ExecutiveOnboardingView()
+    }
+}
+
+struct ExecutiveOnboardingView: View {
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var authSession: AuthSession
+
+    @State private var step: Step = .details
+    @State private var fullName = ""
+    @State private var phone = ""
     @State private var selfieImage: UIImage?
     @State private var showSelfieCamera = false
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
+    private enum Step {
+        case details
+        case photo
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
-                Spacer(minLength: 12)
+                onboardingHeader
 
-                ZStack {
-                    Circle()
-                        .fill(AppTheme.primary.opacity(0.12))
-                        .frame(width: 120, height: 120)
-                    Image(systemName: "person.crop.circle.badge.checkmark")
-                        .font(.system(size: 56))
-                        .foregroundStyle(AppTheme.primary)
+                switch step {
+                case .details:
+                    detailsStep
+                case .photo:
+                    photoStep
                 }
-
-                VStack(spacing: 8) {
-                    Text("Register Your Face")
-                        .font(.title2.bold())
-                    Text("One-time setup for attendance verification")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                RoundedCard {
-                    VStack(alignment: .leading, spacing: 14) {
-                        enrollmentStep(number: 1, text: "Find good lighting and face the camera directly.")
-                        enrollmentStep(number: 2, text: "Remove sunglasses or anything covering your face.")
-                        enrollmentStep(number: 3, text: "Take a clear selfie — used for Start Work and End Work.")
-                    }
-                }
-
-                PrimaryButton(title: isSubmitting ? "Saving…" : "Take Registration Selfie") {
-                    showSelfieCamera = true
-                }
-                .disabled(isSubmitting)
 
                 if let errorMessage {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .foregroundStyle(.primary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    errorBanner(errorMessage)
                 }
 
                 Spacer(minLength: 24)
             }
             .padding()
         }
-        .navigationTitle("Face Registration")
+        .navigationTitle("Account Setup")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            fullName = authSession.currentUser?.fullName ?? ""
+            phone = authSession.currentUser?.phone ?? ""
+            if let user = authSession.currentUser,
+               let existingPhone = user.phone,
+               !existingPhone.isEmpty,
+               !user.faceEnrolled {
+                step = .photo
+            }
+        }
         .fullScreenCover(isPresented: $showSelfieCamera) {
             SelfieCameraView(image: $selfieImage)
         }
         .onChange(of: selfieImage) { _, image in
             guard let image else { return }
-            Task { await submitEnrollment(image) }
+            Task { await submitPhoto(image) }
             selfieImage = nil
         }
     }
 
-    private func submitEnrollment(_ image: UIImage) async {
+    private var onboardingHeader: some View {
+        VStack(spacing: 10) {
+            if let user = authSession.currentUser {
+                ProfileAvatarView(
+                    photoURL: user.profilePhotoURL,
+                    name: user.fullName,
+                    employeeId: user.employeeId,
+                    size: 96
+                )
+            }
+
+            Text(step == .details ? "Complete Your Profile" : "Set Up Your Photo")
+                .font(.title2.bold())
+
+            Text(step == .details
+                 ? "Confirm your details before using the app."
+                 : "This photo is linked to your employee ID for Start Work and End Work.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var detailsStep: some View {
+        VStack(spacing: 16) {
+            RoundedCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let employeeId = authSession.currentUser?.employeeId {
+                        readOnlyField(title: "Employee ID", value: employeeId)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Full Name")
+                            .font(.subheadline.weight(.semibold))
+                        TextField("Your name", text: $fullName)
+                            .textInputAutocapitalization(.words)
+                            .padding(12)
+                            .background(Color(.tertiarySystemBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Phone Number")
+                            .font(.subheadline.weight(.semibold))
+                        TextField("10-digit mobile number", text: $phone)
+                            .keyboardType(.phonePad)
+                            .padding(12)
+                            .background(Color(.tertiarySystemBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+
+            PrimaryButton(title: isSubmitting ? "Saving…" : "Continue") {
+                Task { await saveDetails() }
+            }
+            .disabled(isSubmitting || fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private var photoStep: some View {
+        VStack(spacing: 16) {
+            RoundedCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    enrollmentStep(number: 1, text: "Find good lighting and look at the camera.")
+                    enrollmentStep(number: 2, text: "Remove sunglasses or anything covering your face.")
+                    enrollmentStep(number: 3, text: "Take a clear selfie — only you can use this employee ID.")
+                }
+            }
+
+            PrimaryButton(title: isSubmitting ? "Saving…" : "Take Setup Selfie") {
+                showSelfieCamera = true
+            }
+            .disabled(isSubmitting)
+
+            Button("Back to details") {
+                step = .details
+                errorMessage = nil
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppTheme.primary)
+        }
+    }
+
+    private func saveDetails() async {
+        let trimmedName = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedPhone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, !trimmedPhone.isEmpty else {
+            errorMessage = "Enter your name and phone number."
+            return
+        }
+
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+
+        do {
+            _ = try await container.authService.updateProfile(fullName: trimmedName, phone: trimmedPhone)
+            step = .photo
+        } catch let error as APIClientError {
+            errorMessage = error.userMessage ?? "Unable to save your details."
+        } catch {
+            errorMessage = "Unable to save your details. Please try again."
+        }
+    }
+
+    private func submitPhoto(_ image: UIImage) async {
         guard let selfieJPEG = image.jpegData(compressionQuality: 0.85) else {
             errorMessage = "Unable to process selfie image."
             return
@@ -944,12 +1161,44 @@ struct FaceEnrollmentView: View {
         defer { isSubmitting = false }
 
         do {
+            if let employeeId = authSession.currentUser?.employeeId {
+                ProfilePhotoStore.save(employeeId: employeeId, jpegData: selfieJPEG)
+            }
             _ = try await container.authService.enrollFace(selfieJPEG: selfieJPEG)
         } catch let error as APIClientError {
-            errorMessage = error.userMessage ?? "Face registration failed."
+            errorMessage = FaceAuthErrorMapper.message(for: error) ?? error.userMessage ?? "Photo setup failed."
         } catch {
-            errorMessage = "Face registration failed. Please try again."
+            errorMessage = "Photo setup failed. Please try again."
         }
+    }
+
+    private func readOnlyField(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+            Text(value)
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Color(.tertiarySystemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.12))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private func enrollmentStep(number: Int, text: String) -> some View {
@@ -965,6 +1214,77 @@ struct FaceEnrollmentView: View {
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+struct ProfileAvatarView: View {
+    let photoURL: String?
+    let name: String
+    var employeeId: String? = nil
+    var size: CGFloat = 72
+
+    @State private var faceImage: UIImage?
+
+    var body: some View {
+        Group {
+            if let faceImage {
+                Image(uiImage: faceImage)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                initialsView
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(AppTheme.primary.opacity(0.2), lineWidth: 1))
+        .onAppear { loadCachedFace() }
+        .task(id: taskKey) { await loadRemoteFace() }
+    }
+
+    private var taskKey: String {
+        "\(employeeId ?? "")|\(photoURL ?? "")"
+    }
+
+    private func loadCachedFace() {
+        guard faceImage == nil, let employeeId else { return }
+        faceImage = ProfilePhotoStore.load(employeeId: employeeId)
+    }
+
+    private func loadRemoteFace() async {
+        if faceImage == nil, let employeeId {
+            faceImage = ProfilePhotoStore.load(employeeId: employeeId)
+        }
+        guard let url = APIClient.mediaURL(for: photoURL) else { return }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode) else {
+                return
+            }
+            guard let image = UIImage(data: data) else { return }
+            await MainActor.run { faceImage = image }
+            if let employeeId {
+                ProfilePhotoStore.save(employeeId: employeeId, jpegData: data)
+            }
+        } catch {
+            // Keep cached face or initials fallback.
+        }
+    }
+
+    private var initialsView: some View {
+        ZStack {
+            Circle()
+                .fill(AppTheme.primary.opacity(0.12))
+            Text(initials)
+                .font(.system(size: size * 0.34, weight: .bold))
+                .foregroundStyle(AppTheme.primary)
+        }
+    }
+
+    private var initials: String {
+        let parts = name.split(separator: " ").prefix(2)
+        let letters = parts.compactMap { $0.first.map(String.init) }
+        return letters.isEmpty ? "?" : letters.joined().uppercased()
     }
 }
 
@@ -993,28 +1313,287 @@ struct SelfieCaptureView: View {
 }
 
 struct CustomerListView: View {
+    @EnvironmentObject private var container: AppContainer
+
     var body: some View {
-        Text("TODO: Paginated customer list for executive meetings")
+        CustomerListContent(meetingService: container.meetingService)
+    }
+}
+
+struct CreateCustomerView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var viewModel: ExecutiveMeetingsViewModel
+    var onCreated: (CustomerDTO) -> Void
+
+    @State private var name = ""
+    @State private var phone = ""
+    @State private var email = ""
+    @State private var address = ""
+    @State private var city = ""
+    @State private var state = ""
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Customer Details") {
+                    TextField("Company / Customer Name", text: $name)
+                        .textInputAutocapitalization(.words)
+                    TextField("Phone", text: $phone)
+                        .keyboardType(.phonePad)
+                    TextField("Email", text: $email)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.emailAddress)
+                }
+
+                Section("Location") {
+                    TextField("Address", text: $address)
+                    TextField("City", text: $city)
+                    TextField("State", text: $state)
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage).foregroundStyle(.red).font(.footnote)
+                    }
+                }
+            }
+            .navigationTitle("New Customer")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "Saving..." : "Save") {
+                        Task { await saveCustomer() }
+                    }
+                    .disabled(isSaving || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+
+    private func saveCustomer() async {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else {
+            errorMessage = "Customer name is required."
+            return
+        }
+
+        isSaving = true
+        errorMessage = nil
+        defer { isSaving = false }
+
+        do {
+            let customer = try await viewModel.createCustomer(
+                name: trimmedName,
+                phone: phone.trimmingCharacters(in: .whitespacesAndNewlines),
+                email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                address: address.trimmingCharacters(in: .whitespacesAndNewlines),
+                city: city.trimmingCharacters(in: .whitespacesAndNewlines),
+                state: state.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            onCreated(customer)
+            dismiss()
+        } catch let error as APIClientError {
+            errorMessage = error.userMessage ?? "Unable to create customer."
+        } catch {
+            errorMessage = "Unable to create customer. Please try again."
+        }
+    }
+}
+
+private struct CustomerListContent: View {
+    @StateObject private var viewModel: ExecutiveMeetingsViewModel
+    @State private var showCreateCustomer = false
+    @State private var createdCustomer: CustomerDTO?
+
+    init(meetingService: MeetingServiceProtocol) {
+        _viewModel = StateObject(wrappedValue: ExecutiveMeetingsViewModel(meetingService: meetingService))
+    }
+
+    var body: some View {
+        List {
+            if let error = viewModel.errorMessage {
+                Text(error).foregroundStyle(.red)
+            }
+            if viewModel.isLoading && viewModel.customers.isEmpty {
+                ProgressView("Loading customers...")
+            }
+            ForEach(viewModel.customers) { customer in
+                NavigationLink {
+                    MeetingSessionView(customer: customer)
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(customer.name).font(.headline)
+                        Text(customer.customerCode).font(.caption).foregroundStyle(.secondary)
+                        if let phone = customer.phone, !phone.isEmpty {
+                            Text(phone).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Customers")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showCreateCustomer = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Add customer")
+            }
+        }
+        .sheet(isPresented: $showCreateCustomer) {
+            CreateCustomerView(viewModel: viewModel) { customer in
+                createdCustomer = customer
+            }
+        }
+        .navigationDestination(item: $createdCustomer) { customer in
+            MeetingSessionView(customer: customer)
+        }
+        .task { await viewModel.load() }
+        .refreshable { await viewModel.load() }
+    }
+}
+
+struct MeetingSessionView: View {
+    @EnvironmentObject private var container: AppContainer
+    let customer: CustomerDTO
+    @State private var speechService: SpeechRecognitionService?
+    @State private var viewModel: MeetingViewModel?
+    @State private var manualNotes = ""
+
+    var body: some View {
+        Group {
+            if let viewModel, let speechService {
+                meetingBody(viewModel: viewModel, speechService: speechService)
+            } else {
+                ProgressView("Preparing meeting...")
+            }
+        }
+        .navigationTitle(customer.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if viewModel == nil {
+                let speech = SpeechRecognitionService(meetingService: container.meetingService)
+                speechService = speech
+                viewModel = MeetingViewModel(
+                    customer: customer,
+                    meetingService: container.meetingService,
+                    speechService: speech
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func meetingBody(viewModel: MeetingViewModel, speechService: SpeechRecognitionService) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if speechService.isRecording {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 10, height: 10)
+                        Text(
+                            speechService.isTranscribing
+                                ? "Recording — transcribing with Whisper..."
+                                : "Recording — speak clearly near the phone"
+                        )
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                } else if viewModel.activeMeeting != nil {
+                    Text("Meeting in progress — use Additional Notes if Whisper is unavailable.")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+
+                RoundedCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Live Transcript (Whisper)")
+                            .font(.subheadline.weight(.semibold))
+                        Text(speechService.liveTranscript.isEmpty ? "Your words will appear here as you speak." : speechService.liveTranscript)
+                            .font(.body)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                }
+
+                RoundedCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Additional Notes (optional)")
+                            .font(.subheadline.weight(.semibold))
+                        TextEditor(text: $manualNotes)
+                            .frame(minHeight: 90)
+                            .onChange(of: manualNotes) { _, value in
+                                viewModel.updateManualNotes(value)
+                            }
+                    }
+                }
+
+                if let speechError = speechService.lastErrorMessage, speechService.isRecording {
+                    Text(speechError)
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+
+                if let completed = viewModel.completedMeeting {
+                    RoundedCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("Meeting saved and sent to your manager", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            if let duration = completed.durationSeconds {
+                                Text("Duration: \(formatDuration(duration))")
+                                    .font(.subheadline)
+                            }
+                            if let notes = completed.transcript?.transcriptText {
+                                Text(notes)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(4)
+                            }
+                        }
+                    }
+                }
+
+                if let error = viewModel.errorMessage {
+                    Text(error).foregroundStyle(.red).font(.footnote)
+                }
+
+                HStack(spacing: 12) {
+                    PrimaryButton(title: viewModel.isLoading ? "Starting..." : (speechService.isRecording ? "Recording..." : "Start Meeting")) {
+                        Task { await viewModel.startMeeting() }
+                    }
+                    .disabled(viewModel.isLoading || speechService.isRecording || viewModel.completedMeeting != nil)
+
+                    PrimaryButton(title: viewModel.isLoading ? "Saving..." : "End Meeting") {
+                        viewModel.updateManualNotes(manualNotes)
+                        Task { await viewModel.endMeeting() }
+                    }
+                    .disabled(viewModel.isLoading || viewModel.activeMeeting == nil)
+                }
+            }
+            .padding()
+        }
+    }
+
+    private func formatDuration(_ seconds: Int) -> String {
+        let h = seconds / 3600
+        let m = (seconds % 3600) / 60
+        let s = seconds % 60
+        return String(format: "%02d:%02d:%02d", h, m, s)
     }
 }
 
 struct MeetingView: View {
-    @StateObject var viewModel: MeetingViewModel
-
     var body: some View {
-        VStack(spacing: 12) {
-            Text("Meeting Screen")
-                .font(.title2.bold())
-            Text("Language: \(viewModel.detectedLanguage)")
-            RoundedCard {
-                Text(viewModel.liveTranscript.isEmpty ? "Live transcript will appear here." : viewModel.liveTranscript)
-            }
-            HStack {
-                PrimaryButton(title: "Start") { viewModel.startLiveTranscription() }
-                PrimaryButton(title: "Stop") { viewModel.stopLiveTranscription() }
-            }
-        }
-        .padding()
+        Text("Open Meetings from the executive dashboard.")
+            .padding()
     }
 }
 
@@ -1035,34 +1614,201 @@ struct ProfileView: View {
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var router: AppRouter
     @State private var isLoggingOut = false
+    @State private var showPhotoOptions = false
+    @State private var showSelfieCamera = false
+    @State private var showPhotoLibrary = false
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var selfieImage: UIImage?
+    @State private var isUpdatingPhoto = false
+    @State private var errorMessage: String?
+    @State private var successMessage: String?
+    @State private var avatarVersion = 0
 
     var body: some View {
-        VStack(spacing: 24) {
-            if let user = authSession.currentUser {
-                VStack(spacing: 8) {
-                    Text(user.fullName)
-                        .font(.title2.bold())
-                    Text(user.email)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text(user.role.displayName)
-                        .font(.caption)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(AppTheme.primary.opacity(0.12))
-                        .clipShape(Capsule())
+        ScrollView {
+            VStack(spacing: 24) {
+                if let user = authSession.currentUser {
+                    VStack(spacing: 12) {
+                        ZStack(alignment: .bottomTrailing) {
+                            ProfileAvatarView(
+                                photoURL: user.profilePhotoURL,
+                                name: user.fullName,
+                                employeeId: user.employeeId,
+                                size: 112
+                            )
+                            .id(avatarVersion)
+
+                            Button {
+                                showPhotoOptions = true
+                            } label: {
+                                Image(systemName: "camera.fill")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .padding(8)
+                                    .background(AppTheme.primary)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
+                            }
+                            .disabled(isUpdatingPhoto)
+                            .accessibilityLabel("Update profile photo")
+                        }
+
+                        Text(user.fullName)
+                            .font(.title2.bold())
+                        Text(user.email)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        if let phone = user.phone, !phone.isEmpty {
+                            Text(phone)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("Employee ID: \(user.employeeId)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text(user.role.displayName)
+                            .font(.caption)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(AppTheme.primary.opacity(0.12))
+                            .clipShape(Capsule())
+
+                        Button {
+                            showPhotoOptions = true
+                        } label: {
+                            Label(
+                                user.faceEnrolled ? "Change Photo" : "Add Photo",
+                                systemImage: "photo.on.rectangle.angled"
+                            )
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isUpdatingPhoto)
+
+                        if isUpdatingPhoto {
+                            ProgressView("Updating photo…")
+                                .font(.footnote)
+                        }
+                    }
                 }
-            }
 
-            PrimaryButton(title: isLoggingOut ? "Logging out..." : "Logout") {
-                Task { await performLogout() }
-            }
-            .disabled(isLoggingOut)
+                if let errorMessage {
+                    profileMessageBanner(message: errorMessage, tint: .orange, icon: "exclamationmark.triangle.fill")
+                }
 
-            Spacer()
+                if let successMessage {
+                    profileMessageBanner(message: successMessage, tint: .green, icon: "checkmark.circle.fill")
+                }
+
+                PrimaryButton(title: isLoggingOut ? "Logging out..." : "Logout") {
+                    Task { await performLogout() }
+                }
+                .disabled(isLoggingOut || isUpdatingPhoto)
+            }
+            .padding()
         }
-        .padding()
-        .navigationTitle("Profile")
+        .navigationTitle("Employee Profile")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Profile Photo", isPresented: $showPhotoOptions, titleVisibility: .visible) {
+            Button("Take Photo") {
+                showSelfieCamera = true
+            }
+            Button("Choose from Library") {
+                showPhotoLibrary = true
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Use a clear photo of your face. This image is linked to your employee ID for attendance.")
+        }
+        .photosPicker(
+            isPresented: $showPhotoLibrary,
+            selection: $selectedPhotoItem,
+            matching: .images,
+            photoLibrary: .shared()
+        )
+        .fullScreenCover(isPresented: $showSelfieCamera) {
+            SelfieCameraView(image: $selfieImage)
+        }
+        .onChange(of: selfieImage) { _, image in
+            guard let image else { return }
+            Task { await submitPhoto(image) }
+            selfieImage = nil
+        }
+        .onChange(of: selectedPhotoItem) { _, item in
+            guard let item else { return }
+            Task { await loadLibraryPhoto(item) }
+        }
+    }
+
+    private func profileMessageBanner(message: String, tint: Color, icon: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .foregroundStyle(tint)
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(0.12))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func loadLibraryPhoto(_ item: PhotosPickerItem) async {
+        defer {
+            Task { @MainActor in
+                selectedPhotoItem = nil
+            }
+        }
+
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data) else {
+                await MainActor.run {
+                    errorMessage = "Unable to load the selected image."
+                    successMessage = nil
+                }
+                return
+            }
+            await submitPhoto(image)
+        } catch {
+            await MainActor.run {
+                errorMessage = "Unable to load the selected image."
+                successMessage = nil
+            }
+        }
+    }
+
+    private func submitPhoto(_ image: UIImage) async {
+        guard let selfieJPEG = image.jpegData(compressionQuality: 0.85) else {
+            errorMessage = "Unable to process image."
+            successMessage = nil
+            return
+        }
+
+        isUpdatingPhoto = true
+        errorMessage = nil
+        successMessage = nil
+        defer { isUpdatingPhoto = false }
+
+        do {
+            if let employeeId = authSession.currentUser?.employeeId {
+                ProfilePhotoStore.save(employeeId: employeeId, jpegData: selfieJPEG)
+                avatarVersion += 1
+            }
+            if authSession.currentUser?.role == .executive {
+                _ = try await container.authService.enrollFace(selfieJPEG: selfieJPEG)
+            } else {
+                _ = try await container.authService.uploadProfilePhoto(photoJPEG: selfieJPEG)
+            }
+            successMessage = "Profile photo updated."
+        } catch let error as APIClientError {
+            errorMessage = FaceAuthErrorMapper.message(for: error) ?? error.userMessage ?? "Photo update failed."
+        } catch {
+            errorMessage = "Photo update failed. Please try again."
+        }
     }
 
     private func performLogout() async {
@@ -1074,9 +1820,13 @@ struct ProfileView: View {
 }
 
 struct ManagerDashboardView: View {
+    @EnvironmentObject private var authSession: AuthSession
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var router: AppRouter
     @StateObject private var viewModel = ManagerDashboardViewModel()
+
+    private var isSuperAdmin: Bool { authSession.currentUser?.role == .superAdmin }
+    private var isManager: Bool { authSession.currentUser?.role == .manager }
 
     var body: some View {
         List {
@@ -1085,25 +1835,56 @@ struct ManagerDashboardView: View {
                     .foregroundStyle(.red)
             }
 
-            Section("Executives") {
-                if viewModel.isLoading && viewModel.executives.isEmpty {
-                    ProgressView("Loading executives…")
-                } else if viewModel.executives.isEmpty {
-                    Text("No executives found.")
+            Section {
+                HStack {
+                    statCard(title: isManager ? "Assigned" : "Executives", value: "\(viewModel.executiveCount)")
+                    statCard(title: "Active", value: "\(viewModel.activeExecutiveCount)")
+                    if isSuperAdmin {
+                        statCard(title: "Managers", value: "\(viewModel.managerCount)")
+                    }
+                }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
+
+            if isSuperAdmin {
+                Section {
+                    Picker("Directory", selection: $viewModel.directoryTab) {
+                        Text("Executives (\(viewModel.executiveCount))").tag(ManagerDirectoryTab.executives)
+                        Text("Managers (\(viewModel.managerCount))").tag(ManagerDirectoryTab.managers)
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+
+            if isSuperAdmin {
+                Section {
+                    TextField("Search by name, email, place...", text: $viewModel.searchText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+            }
+
+            Section(isManager ? "Assigned Executives" : viewModel.directoryTab == .executives ? "Executives" : "Managers") {
+                if viewModel.isLoading && viewModel.visibleUsers.isEmpty {
+                    ProgressView(isManager ? "Loading your team…" : "Loading directory…")
+                } else if viewModel.visibleUsers.isEmpty {
+                    Text(isManager
+                         ? "No executives assigned to you yet."
+                         : viewModel.directoryTab == .executives
+                            ? "No executives found."
+                            : "No managers found.")
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(viewModel.executives) { executive in
-                        Button {
-                            router.push(.managerExecutiveTrack(executive.id))
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(executive.fullName)
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                                Text("\(executive.employeeId) · \(executive.isCheckedIn ? "Checked in" : "Checked out")")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                    ForEach(viewModel.visibleUsers) { user in
+                        if user.isExecutive {
+                            Button {
+                                router.push(.managerExecutiveTrack(user.id))
+                            } label: {
+                                executiveRow(user)
                             }
+                        } else {
+                            managerRow(user)
                         }
                     }
                 }
@@ -1115,42 +1896,206 @@ struct ManagerDashboardView: View {
                 }
             }
         }
-        .navigationTitle("Manager Dashboard")
+        .navigationTitle(isManager ? "My Team" : isSuperAdmin ? "User Directory" : "Manager Dashboard")
         .withLogoutToolbar()
         .task {
-            await viewModel.load(using: container.managerService)
+            await viewModel.load(using: container.managerService, role: authSession.currentUser?.role)
         }
         .refreshable {
-            await viewModel.load(using: container.managerService)
+            await viewModel.load(using: container.managerService, role: authSession.currentUser?.role)
+        }
+        .onChange(of: viewModel.directoryTab) { _, _ in
+            viewModel.applyFilters()
+        }
+        .onChange(of: viewModel.searchText) { _, _ in
+            viewModel.applyFilters()
         }
     }
+
+    private func statCard(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.title2.bold())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(AppTheme.primary.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func executiveRow(_ executive: ManagerExecutiveDTO) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(executive.fullName)
+                .font(.headline)
+                .foregroundStyle(.primary)
+            Text("\(executive.employeeId) · \(executive.isCheckedIn ? "Checked in" : "Checked out")")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if isSuperAdmin, !executive.assignedManagerNames.isEmpty {
+                Text("Managers: \(executive.assignedManagerNames.joined(separator: ", "))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            if let location = executive.workLocation, !location.isEmpty {
+                Text(location)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func managerRow(_ manager: ManagerExecutiveDTO) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(manager.fullName)
+                .font(.headline)
+            Text("\(manager.employeeId) · \(manager.email)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .foregroundStyle(.primary)
+    }
+}
+
+enum ManagerDirectoryTab: String, CaseIterable {
+    case executives
+    case managers
 }
 
 @MainActor
 final class ManagerDashboardViewModel: ObservableObject {
-    @Published var executives: [ManagerExecutiveDTO] = []
+    @Published var portalUsers: [ManagerExecutiveDTO] = []
+    @Published var visibleUsers: [ManagerExecutiveDTO] = []
+    @Published var directoryTab: ManagerDirectoryTab = .executives
+    @Published var searchText = ""
     @Published var isLoading = false
     @Published var errorMessage: String?
 
-    func load(using managerService: ManagerServiceProtocol) async {
+    var executiveCount: Int {
+        portalUsers.filter(\.isExecutive).count
+    }
+
+    var managerCount: Int {
+        portalUsers.filter(\.isManagerAccount).count
+    }
+
+    var activeExecutiveCount: Int {
+        portalUsers.filter { $0.isExecutive && $0.isActive }.count
+    }
+
+    func load(using managerService: ManagerServiceProtocol, role: UserRole?) async {
         isLoading = true
         defer { isLoading = false }
         do {
-            executives = try await managerService.listExecutives()
+            portalUsers = try await managerService.listExecutives().filter { $0.role != "super_admin" }
+            if role == .manager {
+                directoryTab = .executives
+            }
+            applyFilters()
             errorMessage = nil
         } catch {
-            errorMessage = "Unable to load executives."
+            errorMessage = role == .manager
+                ? "Unable to load assigned executives."
+                : "Unable to load user directory."
+        }
+    }
+
+    func applyFilters() {
+        let roleFiltered: [ManagerExecutiveDTO]
+        if directoryTab == .managers {
+            roleFiltered = portalUsers.filter(\.isManagerAccount)
+        } else {
+            roleFiltered = portalUsers.filter(\.isExecutive)
+        }
+
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else {
+            visibleUsers = roleFiltered
+            return
+        }
+
+        visibleUsers = roleFiltered.filter { user in
+            [
+                user.fullName,
+                user.email,
+                user.employeeId,
+                user.department,
+                user.designation,
+                user.state,
+                user.workLocation,
+                user.managerName
+            ]
+                .compactMap { $0 }
+                .joined(separator: " ")
+                .lowercased()
+                .contains(query)
         }
     }
 }
 
 struct ManagerExecutiveTrackView: View {
     let executiveId: UUID
+    @EnvironmentObject private var authSession: AuthSession
     @EnvironmentObject private var container: AppContainer
     @StateObject private var viewModel = ManagerExecutiveTrackViewModel()
 
+    private var isSuperAdmin: Bool { authSession.currentUser?.role == .superAdmin }
+
     var body: some View {
         List {
+            if let user = viewModel.track?.user {
+                Section("Executive Profile") {
+                    LabeledContent("Name", value: user.fullName)
+                    LabeledContent("Employee ID", value: user.employeeId)
+                    LabeledContent("Email", value: user.email)
+                    if let phone = user.phone, !phone.isEmpty {
+                        LabeledContent("Phone", value: phone)
+                    }
+                    if let location = user.workLocation, !location.isEmpty {
+                        LabeledContent("Work location", value: location)
+                    }
+                    LabeledContent("Status", value: user.isCheckedIn ? "Checked in" : "Checked out")
+                }
+
+                if isSuperAdmin {
+                    Section("Assigned Managers") {
+                        ExecutiveManagerAssignSection(
+                            executive: user,
+                            managers: viewModel.availableManagers,
+                            managerService: container.managerService,
+                            onChanged: {
+                                await viewModel.reload(
+                                    using: container.managerService,
+                                    executiveId: executiveId,
+                                    refreshManagers: true
+                                )
+                            }
+                        )
+                    }
+                } else if !user.assignedManagerNames.isEmpty {
+                    Section("Assigned Managers") {
+                        Text(user.assignedManagerNames.joined(separator: ", "))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if isSuperAdmin && user.isCheckedIn {
+                    Section {
+                        Button("Close check-in") {
+                            Task {
+                                await viewModel.closeCheckIn(
+                                    using: container.managerService,
+                                    executiveId: executiveId
+                                )
+                            }
+                        }
+                        .disabled(viewModel.isClosingCheckIn)
+                    }
+                }
+            }
+
             Section("Date Filter") {
                 DatePicker(
                     "Activity date",
@@ -1224,7 +2169,11 @@ struct ManagerExecutiveTrackView: View {
         .navigationTitle(viewModel.track?.user.fullName ?? "Executive Track")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            await viewModel.loadTrack(using: container.managerService, executiveId: executiveId)
+            await viewModel.reload(
+                using: container.managerService,
+                executiveId: executiveId,
+                refreshManagers: isSuperAdmin
+            )
         }
     }
 
@@ -1250,7 +2199,9 @@ struct ManagerExecutiveTrackView: View {
 final class ManagerExecutiveTrackViewModel: ObservableObject {
     @Published var selectedDate = Date()
     @Published var track: ManagerTrackDTO?
+    @Published var availableManagers: [ManagerExecutiveDTO] = []
     @Published var isLoading = false
+    @Published var isClosingCheckIn = false
     @Published var errorMessage: String?
 
     private let dayFormatter: DateFormatter = {
@@ -1262,6 +2213,22 @@ final class ManagerExecutiveTrackViewModel: ObservableObject {
         return formatter
     }()
 
+    func reload(
+        using managerService: ManagerServiceProtocol,
+        executiveId: UUID,
+        refreshManagers: Bool
+    ) async {
+        if refreshManagers {
+            do {
+                let users = try await managerService.listExecutives()
+                availableManagers = users.filter(\.isManagerAccount)
+            } catch {
+                // Assignment UI can still show current managers from track payload.
+            }
+        }
+        await loadTrack(using: managerService, executiveId: executiveId)
+    }
+
     func loadTrack(using managerService: ManagerServiceProtocol, executiveId: UUID) async {
         isLoading = true
         defer { isLoading = false }
@@ -1271,6 +2238,112 @@ final class ManagerExecutiveTrackViewModel: ObservableObject {
             errorMessage = nil
         } catch {
             errorMessage = "Unable to load executive activity."
+        }
+    }
+
+    func closeCheckIn(using managerService: ManagerServiceProtocol, executiveId: UUID) async {
+        isClosingCheckIn = true
+        defer { isClosingCheckIn = false }
+        do {
+            _ = try await managerService.closeCheckIn(userId: executiveId)
+            await loadTrack(using: managerService, executiveId: executiveId)
+            errorMessage = nil
+        } catch let error as APIClientError {
+            errorMessage = error.userMessage ?? "Unable to close check-in."
+        } catch {
+            errorMessage = "Unable to close check-in."
+        }
+    }
+}
+
+struct ExecutiveManagerAssignSection: View {
+    let executive: ManagerExecutiveDTO
+    let managers: [ManagerExecutiveDTO]
+    let managerService: ManagerServiceProtocol
+    let onChanged: () async -> Void
+
+    @State private var selectedManagerId: UUID?
+    @State private var pendingManagerId: UUID?
+    @State private var errorMessage: String?
+
+    private var assignedManagers: [ManagerExecutiveDTO] {
+        let assignedIds = Set(executive.assignedManagerIds)
+        return managers.filter { assignedIds.contains($0.id) }
+    }
+
+    private var availableManagers: [ManagerExecutiveDTO] {
+        let assignedIds = Set(executive.assignedManagerIds)
+        return managers.filter { !assignedIds.contains($0.id) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if assignedManagers.isEmpty {
+                Text("No managers assigned")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(assignedManagers) { manager in
+                    HStack {
+                        Text(manager.fullName)
+                        Spacer()
+                        Button("Remove") {
+                            Task { await removeManager(manager.id) }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .disabled(pendingManagerId != nil)
+                    }
+                }
+            }
+
+            if !availableManagers.isEmpty {
+                Picker("Add manager", selection: $selectedManagerId) {
+                    Text("Select manager").tag(Optional<UUID>.none)
+                    ForEach(availableManagers) { manager in
+                        Text(manager.fullName).tag(Optional(manager.id))
+                    }
+                }
+
+                Button("Assign manager") {
+                    Task { await addManager() }
+                }
+                .disabled(selectedManagerId == nil || pendingManagerId != nil)
+            }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func addManager() async {
+        guard let managerId = selectedManagerId else { return }
+        pendingManagerId = managerId
+        errorMessage = nil
+        defer { pendingManagerId = nil }
+        do {
+            try await managerService.assignExecutiveToManager(managerId: managerId, executiveId: executive.id)
+            selectedManagerId = nil
+            await onChanged()
+        } catch let error as APIClientError {
+            errorMessage = error.userMessage ?? "Could not assign manager."
+        } catch {
+            errorMessage = "Could not assign manager."
+        }
+    }
+
+    private func removeManager(_ managerId: UUID) async {
+        pendingManagerId = managerId
+        errorMessage = nil
+        defer { pendingManagerId = nil }
+        do {
+            try await managerService.unassignExecutiveFromManager(managerId: managerId, executiveId: executive.id)
+            await onChanged()
+        } catch let error as APIClientError {
+            errorMessage = error.userMessage ?? "Could not remove manager."
+        } catch {
+            errorMessage = "Could not remove manager."
         }
     }
 }

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.jwt import create_access_token, create_refresh_token, decode_token
 from app.auth.password import hash_password, verify_password
+from app.core.config import get_settings
 from app.models.entities import User
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import LoginResponse, TokenPairResponse, UserProfileResponse
@@ -16,7 +17,7 @@ from app.auth.user_profile import user_to_profile_response
 from app.utils.enums import UserRole
 from app.services.activity_tracking_service import ActivityTrackingService
 from app.services.face_recognition_service import FaceRecognitionError, FaceRecognitionService
-from app.utils.validators import is_strong_password
+from app.utils.validators import is_strong_password, is_valid_phone
 
 
 class AuthenticationService:
@@ -27,8 +28,17 @@ class AuthenticationService:
         self.user_repository = UserRepository(db)
         self.activity_tracking = ActivityTrackingService(db)
 
-    def login(self, email: str, password: str) -> LoginResponse:
-        user = self.user_repository.get_by_email(email)
+    def login(
+        self,
+        *,
+        email: str | None = None,
+        employee_id: str | None = None,
+        password: str,
+    ) -> LoginResponse:
+        if employee_id:
+            user = self.user_repository.get_by_employee_id(employee_id.strip())
+        else:
+            user = self.user_repository.get_by_email(email or "")
         if not user or not verify_password(password, user.password_hash):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect credentials")
         if not user.is_active or user.is_deleted:
@@ -40,7 +50,7 @@ class AuthenticationService:
         return LoginResponse(
             access_token=create_access_token(user.email, user.role),
             refresh_token=create_refresh_token(user.email, user.role),
-            user=user_to_profile_response(user),
+            user=user_to_profile_response(user, uploads_root=get_settings().uploads_path),
         )
 
     def refresh(self, refresh_token: str) -> TokenPairResponse:
@@ -71,18 +81,75 @@ class AuthenticationService:
         self.db.add(user)
         self.db.commit()
 
-    def face_login(self, employee_id: str, face_payload: str | None) -> TokenPairResponse:
-        # TODO: Integrate InsightFace verification in future phase.
-        _ = face_payload
-        user = self.user_repository.get_by_employee_id(employee_id)
+    async def face_login(
+        self,
+        employee_id: str,
+        selfie: UploadFile,
+        *,
+        uploads_root: Path,
+        face_service: FaceRecognitionService,
+    ) -> LoginResponse:
+        cleaned_id = employee_id.strip()
+        user = self.user_repository.get_by_employee_id(cleaned_id)
         if not user:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-        if user.role not in {UserRole.EXECUTIVE.value, UserRole.MANAGER.value, UserRole.SUPER_ADMIN.value}:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Role not permitted")
-        return TokenPairResponse(
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee ID not found")
+        if user.role != UserRole.EXECUTIVE.value:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Face sign-in is only for executives")
+        if not user.is_active or user.is_deleted:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not active")
+        if not user.face_embedding_path:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Complete account setup before using face sign-in",
+            )
+
+        content = await selfie.read()
+        if not content:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty selfie upload")
+
+        try:
+            reference_bytes = face_service.load_reference_bytes(uploads_root, user.face_embedding_path)
+            if not face_service.faces_match(reference_bytes, content):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Face Authentication Failed.",
+                )
+        except FaceRecognitionError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Registered photo missing. Contact support.",
+            ) from exc
+
+        self.activity_tracking.record_login(user)
+        self.db.refresh(user)
+
+        return LoginResponse(
             access_token=create_access_token(user.email, user.role),
             refresh_token=create_refresh_token(user.email, user.role),
+            user=user_to_profile_response(user, uploads_root=get_settings().uploads_path),
         )
+
+    def update_my_profile(self, user: User, full_name: str, phone: str) -> UserProfileResponse:
+        if user.role != UserRole.EXECUTIVE.value:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only executives can update profile")
+        if not user.is_active or user.is_deleted:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not active")
+
+        cleaned_name = full_name.strip()
+        cleaned_phone = phone.strip()
+        if not cleaned_name:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Name is required")
+        if not is_valid_phone(cleaned_phone):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid phone number")
+
+        user.full_name = cleaned_name
+        user.phone = cleaned_phone
+        self.db.add(user)
+        self.db.commit()
+        self.db.refresh(user)
+        return user_to_profile_response(user, uploads_root=get_settings().uploads_path)
 
     async def enroll_face(
         self,
@@ -96,6 +163,11 @@ class AuthenticationService:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only executives can enroll a face")
         if not user.is_active or user.is_deleted:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not active")
+        if not user.phone:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Complete your profile details before photo setup.",
+            )
 
         content = await selfie.read()
         if not content:
@@ -110,4 +182,28 @@ class AuthenticationService:
         self.db.add(user)
         self.db.commit()
         self.db.refresh(user)
-        return user_to_profile_response(user)
+        return user_to_profile_response(user, uploads_root=uploads_root)
+
+    async def upload_profile_photo(
+        self,
+        user: User,
+        photo: UploadFile,
+        *,
+        uploads_root: Path,
+    ) -> UserProfileResponse:
+        if user.role == UserRole.EXECUTIVE.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Executives should update their photo from the mobile app",
+            )
+        if not user.is_active or user.is_deleted:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not active")
+
+        content = await photo.read()
+        if not content:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty image upload")
+
+        profile_dir = uploads_root / "profiles"
+        profile_dir.mkdir(parents=True, exist_ok=True)
+        (profile_dir / f"{user.id}.jpg").write_bytes(content)
+        return user_to_profile_response(user, uploads_root=uploads_root)

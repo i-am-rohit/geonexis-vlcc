@@ -15,6 +15,25 @@ class UserActivityRepository(BaseRepository[UserActivity]):
     def __init__(self, db: Session) -> None:
         super().__init__(db, UserActivity)
 
+    def exists_for_user_on_day(
+        self,
+        user_id: UUID,
+        activity_type: str,
+        day_start,
+        day_end,
+    ) -> bool:
+        stmt = (
+            select(UserActivity.id)
+            .where(
+                UserActivity.user_id == user_id,
+                UserActivity.activity_type == activity_type,
+                UserActivity.occurred_at >= day_start,
+                UserActivity.occurred_at < day_end,
+            )
+            .limit(1)
+        )
+        return self.db.scalar(stmt) is not None
+
     def list_for_user(
         self,
         user_id: UUID,
