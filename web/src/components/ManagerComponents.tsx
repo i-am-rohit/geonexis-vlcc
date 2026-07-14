@@ -336,6 +336,7 @@ function activityTone(type: string) {
   if (type === "login" || type === "check_in") return "activity-pill--in";
   if (type === "logout" || type === "check_out") return "activity-pill--out";
   if (type === "location") return "activity-pill--travel";
+  if (type === "meeting") return "activity-pill--in";
   return "";
 }
 
@@ -363,7 +364,11 @@ export function UserTrackModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [closingCheckIn, setClosingCheckIn] = useState(false);
+  const [clearingLogin, setClearingLogin] = useState(false);
+  const [clearingLogout, setClearingLogout] = useState(false);
   const [currentExecutive, setCurrentExecutive] = useState(executive);
+  const isToday = filterDate === today;
+  const todayCheckin = track?.checkins[0];
 
   async function loadTrack(dateValue = filterDate) {
     setLoading(true);
@@ -398,6 +403,54 @@ export function UserTrackModal({
       setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to close check-in");
     } finally {
       setClosingCheckIn(false);
+    }
+  }
+
+  async function handleClearLogin() {
+    if (!isToday || !todayCheckin?.checkin_time) return;
+    if (
+      !window.confirm(
+        `Reset today's login for ${currentExecutive.full_name}? They can start work again.`,
+      )
+    ) {
+      return;
+    }
+
+    setClearingLogin(true);
+    setError(null);
+    try {
+      const response = await api.clearDailyLogin(accessToken, currentExecutive.id, filterDate);
+      setCurrentExecutive(response.data);
+      await loadTrack(filterDate);
+      onUpdated?.();
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to reset login");
+    } finally {
+      setClearingLogin(false);
+    }
+  }
+
+  async function handleClearLogout() {
+    if (!isToday || !todayCheckin?.checkout_time) return;
+    if (
+      !window.confirm(
+        `Reset today's logout for ${currentExecutive.full_name}? They will remain checked in.`,
+      )
+    ) {
+      return;
+    }
+
+    setClearingLogout(true);
+    setError(null);
+    try {
+      const response = await api.clearDailyLogout(accessToken, currentExecutive.id, filterDate);
+      setCurrentExecutive(response.data);
+      await loadTrack(filterDate);
+      onUpdated?.();
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to reset logout");
+    } finally {
+      setClearingLogout(false);
     }
   }
 
@@ -439,7 +492,19 @@ export function UserTrackModal({
         <div className="track-summary">
           <div className="track-stat">
             <span>Login Time</span>
-            <strong>{formatDateTime(track?.checkins[0]?.checkin_time)}</strong>
+            <div className="track-stat__value-row">
+              <strong>{formatDateTime(todayCheckin?.checkin_time)}</strong>
+              {isToday && todayCheckin?.checkin_time && (
+                <button
+                  type="button"
+                  className="ghost reset-session-btn"
+                  disabled={clearingLogin}
+                  onClick={() => void handleClearLogin()}
+                >
+                  {clearingLogin ? "..." : "Reset login"}
+                </button>
+              )}
+            </div>
           </div>
           <div className="track-stat">
             <span>Login Place</span>
@@ -447,7 +512,19 @@ export function UserTrackModal({
           </div>
           <div className="track-stat">
             <span>Logout Time</span>
-            <strong>{formatDateTime(track?.checkins[0]?.checkout_time)}</strong>
+            <div className="track-stat__value-row">
+              <strong>{formatDateTime(todayCheckin?.checkout_time)}</strong>
+              {isToday && todayCheckin?.checkout_time && (
+                <button
+                  type="button"
+                  className="ghost reset-session-btn"
+                  disabled={clearingLogout}
+                  onClick={() => void handleClearLogout()}
+                >
+                  {clearingLogout ? "..." : "Reset logout"}
+                </button>
+              )}
+            </div>
           </div>
           <div className="track-stat">
             <span>Logout Place</span>
@@ -459,14 +536,6 @@ export function UserTrackModal({
           <div className="track-stat">
             <span>Department</span>
             <strong>{currentExecutive.department ?? "—"}</strong>
-          </div>
-          <div className="track-stat">
-            <span>Last Login</span>
-            <strong>{formatDateTime(currentExecutive.last_login)}</strong>
-          </div>
-          <div className="track-stat">
-            <span>Last Logout</span>
-            <strong>{formatDateTime(currentExecutive.last_logout)}</strong>
           </div>
           <div className="track-stat track-stat--status">
             <span>Field Status</span>

@@ -1,12 +1,25 @@
 import Foundation
 
+enum LoginResult {
+    case completed(UserProfile)
+    case executivePendingFace(accessToken: String, refreshToken: String, user: UserProfile)
+}
+
 protocol AuthServiceProtocol {
     func restoreSessionIfPossible() async -> Bool
-    func login(email: String, password: String) async throws -> UserProfile
-    func login(employeeId: String, password: String) async throws -> UserProfile
+    func login(email: String, password: String) async throws -> LoginResult
+    func login(employeeId: String, password: String) async throws -> LoginResult
+    func completeExecutiveFaceLogin(
+        accessToken: String,
+        refreshToken: String,
+        user: UserProfile,
+        selfieJPEG: Data
+    ) async throws -> UserProfile
+    func cancelPendingExecutiveLogin() async
     func loginWithFace(employeeId: String, selfieJPEG: Data) async throws -> UserProfile
     func updateProfile(fullName: String, phone: String) async throws -> UserProfile
     func enrollFace(selfieJPEG: Data) async throws -> UserProfile
+    func verifyFace(selfieJPEG: Data) async throws -> UserProfile
     func uploadProfilePhoto(photoJPEG: Data) async throws -> UserProfile
     func logout() async
 }
@@ -22,12 +35,14 @@ protocol MeetingServiceProtocol {
         state: String?
     ) async throws -> CustomerDTO
     func listMyMeetings(limit: Int) async throws -> [MeetingDTO]
-    func startMeeting(customerID: UUID, latitude: Double?, longitude: Double?) async throws -> MeetingDTO
+    func startMeeting(customerID: UUID?, latitude: Double?, longitude: Double?) async throws -> MeetingDTO
     func transcribeMeetingAudio(
         meetingID: UUID,
         audioData: Data,
         filename: String,
-        mimeType: String
+        mimeType: String,
+        languageHint: String?,
+        previousText: String?
     ) async throws -> TranscribeAudioResponseDTO
     func completeMeeting(meetingID: UUID, transcript: String, language: String?) async throws -> MeetingDTO
 }

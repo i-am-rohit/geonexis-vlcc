@@ -26,7 +26,6 @@ struct LoginView: View {
     @StateObject var viewModel: LoginViewModel
     @State private var showPassword = false
     @State private var rememberMe = true
-    @State private var selfieImage: UIImage?
 
     // MARK: - Layout Tokens
     /// Responsive sizing derived from screen dimensions.
@@ -112,15 +111,6 @@ struct LoginView: View {
             let layout = Layout(width: proxy.size.width, height: proxy.size.height)
             if layout.isValid {
                 loginContent(layout: layout, safeTop: proxy.safeAreaInsets.top, safeBottom: proxy.safeAreaInsets.bottom)
-                    .onAppear { viewModel.onAppear() }
-                    .fullScreenCover(isPresented: $viewModel.showSelfieCamera) {
-                        SelfieCameraView(image: $selfieImage)
-                    }
-                    .onChange(of: selfieImage) { _, image in
-                        guard let image else { return }
-                        Task { await viewModel.handleCapturedSelfie(image) }
-                        selfieImage = nil
-                    }
             } else {
                 Color.clear
             }
@@ -199,42 +189,21 @@ struct LoginView: View {
                     .font(.system(size: layout.compact ? 22 : 26, weight: .bold))
                     .foregroundColor(.white)
 
-                Text(viewModel.mode == .executive ? "Sign in with your employee ID" : "Sign in to continue to Geonexis")
+                Text("Sign in to continue to Geonexis")
                     .font(.system(size: layout.compact ? 15 : 17))
                     .foregroundColor(.white.opacity(0.8))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Picker("Sign in as", selection: $viewModel.mode) {
-                Text("Executive").tag(LoginMode.executive)
-                Text("Manager").tag(LoginMode.manager)
-            }
-            .pickerStyle(.segmented)
+            inputField(
+                placeholder: "Email",
+                text: $viewModel.email,
+                icon: "envelope",
+                corner: layout.cardRadius,
+                verticalPadding: layout.fieldVerticalPadding
+            )
 
-            if viewModel.mode == .executive {
-                inputField(
-                    placeholder: "Employee ID",
-                    text: $viewModel.employeeId,
-                    icon: "person.text.rectangle",
-                    corner: layout.cardRadius,
-                    verticalPadding: layout.fieldVerticalPadding
-                )
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-
-                if viewModel.showPasswordField {
-                    passwordField(layout: layout, text: $viewModel.password)
-                }
-            } else {
-                inputField(
-                    placeholder: "Email",
-                    text: $viewModel.email,
-                    icon: "envelope",
-                    corner: layout.cardRadius,
-                    verticalPadding: layout.fieldVerticalPadding
-                )
-                passwordField(layout: layout, text: $viewModel.password)
-            }
+            passwordField(layout: layout)
 
             // Remember / Forgot
             HStack {
@@ -267,7 +236,7 @@ struct LoginView: View {
                     .clipShape(RoundedRectangle(cornerRadius: layout.cardRadius))
             }
 
-            // Sign In — executives use automatic face capture; managers use email/password.
+            // Sign In — role comes from the backend after email/password auth.
             Button {
                 viewModel.submitLogin()
             } label: {
@@ -287,13 +256,6 @@ struct LoginView: View {
                     .shadow(color: Color.blue.opacity(0.32), radius: 10, x: 0, y: 4)
             }
             .disabled(viewModel.isLoading)
-
-            if viewModel.mode == .executive && !viewModel.showPasswordField {
-                Text("Your photo is captured automatically when you sign in.")
-                    .font(.system(size: layout.compact ? 12 : 13))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
 
             // OR divider
             HStack {
@@ -338,13 +300,13 @@ struct LoginView: View {
     }
 
     /// Password field with lock icon and visibility toggle.
-    private func passwordField(layout: Layout, text: Binding<String>) -> some View {
+    private func passwordField(layout: Layout) -> some View {
         ZStack(alignment: .trailing) {
             Group {
                 if showPassword {
-                    TextField("Password", text: text)
+                    TextField("Password", text: $viewModel.password)
                 } else {
-                    SecureField("Password", text: text)
+                    SecureField("Password", text: $viewModel.password)
                 }
             }
             .textInputAutocapitalization(.never)
@@ -458,13 +420,12 @@ struct LoginView: View {
 
 @MainActor
 final class MyAttendanceViewModel: ObservableObject {
-    enum RecordLimit: Int, CaseIterable, Identifiable {
-        case ten = 10
-        case twenty = 20
-        case thirty = 30
-
-        var id: Int { rawValue }
-        var label: String { "Last \(rawValue)" }
+    struct AttendanceMonthRow: Identifiable {
+        let id: String
+        let date: Date
+        let startTime: Date?
+        let endTime: Date?
+        let totalSeconds: Int?
     }
 
     enum DateRangePreset: String, CaseIterable, Identifiable {
@@ -479,7 +440,6 @@ final class MyAttendanceViewModel: ObservableObject {
     @Published var todayRecord: AttendanceRecord?
     @Published var isLoading = false
     @Published var errorMessage: String?
-    @Published var recordLimit: RecordLimit = .ten
     @Published var datePreset: DateRangePreset = .currentMonth
     @Published var customFromDate = Calendar.current.date(
         from: Calendar.current.dateComponents([.year, .month], from: Date())
@@ -490,10 +450,43 @@ final class MyAttendanceViewModel: ObservableObject {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.timeZone = TimeZone.current
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
     }()
+
+    /// One row per day in the selected range — missing attendance shows "-" for times/total.
+    var monthDisplayRows: [AttendanceMonthRow] {
+        let bounds = displayDateBounds()
+        return Self.dates(from: bounds.start, through: bounds.end).map { date in
+            let entry = recordForDay(date)
+            return AttendanceMonthRow(
+                id: dayFormatter.string(from: date),
+                date: date,
+                startTime: entry?.start,
+                endTime: entry?.end,
+                totalSeconds: entry?.total
+            )
+        }
+    }
+
+    var sectionTitle: String {
+        switch datePreset {
+        case .currentMonth:
+            let formatter = DateFormatter()
+            formatter.dateFormat = "MMMM yyyy"
+            return formatter.string(from: Date())
+        case .previousMonth:
+            let calendar = Calendar.current
+            let thisMonthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: Date())) ?? Date()
+            let previousMonthEnd = calendar.date(byAdding: .day, value: -1, to: thisMonthStart) ?? Date()
+            let formatter = DateFormatter()
+            formatter.dateFormat = "MMMM yyyy"
+            return formatter.string(from: previousMonthEnd)
+        case .custom:
+            return "Custom Range"
+        }
+    }
 
     func load(using attendanceService: AttendanceServiceProtocol) async {
         isLoading = true
@@ -501,16 +494,19 @@ final class MyAttendanceViewModel: ObservableObject {
         defer { isLoading = false }
 
         let range = dateRange()
+        let dayCount = max(1, Self.dates(from: displayDateBounds().start, through: displayDateBounds().end).count)
+        let fetchLimit = min(max(dayCount, 31), 100)
+
         do {
             async let todayTask = attendanceService.getToday()
             async let historyTask = attendanceService.getHistory(
-                limit: recordLimit.rawValue,
+                limit: fetchLimit,
                 fromDate: range.from,
                 toDate: range.to
             )
             let (today, history) = try await (todayTask, historyTask)
             todayRecord = today
-            records = history.filter { !Calendar.current.isDate($0.date, inSameDayAs: Date()) }
+            records = history
         } catch let error as APIClientError {
             errorMessage = error.userMessage ?? "Unable to load attendance history."
         } catch {
@@ -518,24 +514,54 @@ final class MyAttendanceViewModel: ObservableObject {
         }
     }
 
-    private func dateRange() -> (from: String?, to: String?) {
+    private func displayDateBounds() -> (start: Date, end: Date) {
         let calendar = Calendar.current
-        let today = Date()
+        let today = calendar.startOfDay(for: Date())
 
         switch datePreset {
         case .currentMonth:
             let start = calendar.date(from: calendar.dateComponents([.year, .month], from: today)) ?? today
-            return (dayFormatter.string(from: start), dayFormatter.string(from: today))
+            return (start, today)
         case .previousMonth:
             let thisMonthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: today)) ?? today
-            let previousMonthEnd = calendar.date(byAdding: .day, value: -1, to: thisMonthStart) ?? today
-            let previousMonthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: previousMonthEnd)) ?? previousMonthEnd
-            return (dayFormatter.string(from: previousMonthStart), dayFormatter.string(from: previousMonthEnd))
+            let end = calendar.date(byAdding: .day, value: -1, to: thisMonthStart) ?? today
+            let start = calendar.date(from: calendar.dateComponents([.year, .month], from: end)) ?? end
+            return (start, end)
         case .custom:
-            let from = min(customFromDate, customToDate)
-            let to = max(customFromDate, customToDate)
-            return (dayFormatter.string(from: from), dayFormatter.string(from: to))
+            let from = calendar.startOfDay(for: min(customFromDate, customToDate))
+            let to = calendar.startOfDay(for: max(customFromDate, customToDate))
+            return (from, min(to, today))
         }
+    }
+
+    private func dateRange() -> (from: String?, to: String?) {
+        let bounds = displayDateBounds()
+        return (dayFormatter.string(from: bounds.start), dayFormatter.string(from: bounds.end))
+    }
+
+    private func recordForDay(_ date: Date) -> (start: Date?, end: Date?, total: Int?)? {
+        let calendar = Calendar.current
+        if let today = todayRecord, today.status != .notCheckedIn,
+           calendar.isDate(date, inSameDayAs: Date()) {
+            return (today.loginTime, today.logoutTime, today.totalWorkingSeconds)
+        }
+        if let item = records.first(where: { calendar.isDate($0.date, inSameDayAs: date) }) {
+            return (item.checkinTime, item.checkoutTime, item.totalWorkingSeconds)
+        }
+        return nil
+    }
+
+    private static func dates(from start: Date, through end: Date) -> [Date] {
+        let calendar = Calendar.current
+        var dates: [Date] = []
+        var cursor = calendar.startOfDay(for: start)
+        let endDay = calendar.startOfDay(for: end)
+        while cursor <= endDay {
+            dates.append(cursor)
+            guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
+            cursor = next
+        }
+        return dates
     }
 }
 
@@ -552,6 +578,7 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
     )
     @Published var isLoading = false
     @Published var isCapturingSelfie = false
+    @Published var processingMessage = "Processing..."
     @Published var errorMessage: String?
 
     private let attendanceService: AttendanceServiceProtocol
@@ -562,6 +589,8 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
     private let locationResolver = LocationResolver()
     private let workSessionTracker = WorkSessionLocationTracker()
     private var isTrackingLocation = false
+    private var prefetchedLocation: CLLocation?
+    private var locationPrefetchTask: Task<Void, Never>?
 
     init(attendanceService: AttendanceServiceProtocol) {
         self.attendanceService = attendanceService
@@ -574,6 +603,20 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
 
     func syncPendingLocationsIfNeeded() async {
         await flushPendingLocationQueue()
+    }
+
+    func prefetchLocation() {
+        locationPrefetchTask?.cancel()
+        locationPrefetchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let location = try? await self.locationResolver.resolveCurrentLocation(timeout: 10)
+            self.prefetchedLocation = location
+        }
+    }
+
+    func beginProcessingCheckout(_ isCheckout: Bool) {
+        isLoading = true
+        processingMessage = isCheckout ? "Processing check-out..." : "Processing check-in..."
     }
 
     func loadToday() async {
@@ -590,16 +633,24 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
     }
 
     func startWork(with selfie: UIImage) async {
-        guard let selfieJPEG = selfie.jpegData(compressionQuality: 0.85) else {
+        guard let selfieJPEG = SelfieImageEncoder.jpegData(from: selfie) else {
+            isLoading = false
             errorMessage = "Unable to process selfie image."
             return
         }
 
+        try? await Task.sleep(nanoseconds: 400_000_000)
+
         isLoading = true
-        defer { isLoading = false }
+        processingMessage = "Verifying photo and location..."
+        defer {
+            isLoading = false
+            processingMessage = "Processing..."
+        }
         do {
-            let location = try await locationResolver.resolveCurrentLocation()
-            let address = try await reverseGeocode(location: location)
+            let location = try await resolveLocationForAttendance()
+            processingMessage = "Submitting check-in..."
+            let address = await reverseGeocode(location: location)
             record = try await attendanceService.checkIn(
                 selfieJPEG: selfieJPEG,
                 latitude: location.coordinate.latitude,
@@ -608,6 +659,8 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
             )
             configureTimer()
             configureLocationTracking()
+        } catch let error as LocationResolverError {
+            errorMessage = error.errorDescription
         } catch let error as APIClientError {
             errorMessage = FaceAuthErrorMapper.message(for: error) ?? error.userMessage ?? "Check-in failed. Please try again."
         } catch {
@@ -616,16 +669,26 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
     }
 
     func endWork(with selfie: UIImage) async {
-        guard let selfieJPEG = selfie.jpegData(compressionQuality: 0.85) else {
+        workSessionTracker.stop()
+
+        guard let selfieJPEG = SelfieImageEncoder.jpegData(from: selfie) else {
+            isLoading = false
             errorMessage = "Unable to process selfie image."
             return
         }
 
+        try? await Task.sleep(nanoseconds: 400_000_000)
+
         isLoading = true
-        defer { isLoading = false }
+        processingMessage = "Verifying photo and location..."
+        defer {
+            isLoading = false
+            processingMessage = "Processing..."
+        }
         do {
-            let location = try await locationResolver.resolveCurrentLocation()
-            let address = try await reverseGeocode(location: location)
+            let location = try await resolveLocationForAttendance(preferCached: true)
+            processingMessage = "Submitting check-out..."
+            let address = await reverseGeocode(location: location)
             record = try await attendanceService.checkOut(
                 selfieJPEG: selfieJPEG,
                 latitude: location.coordinate.latitude,
@@ -634,6 +697,8 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
             )
             configureTimer()
             configureLocationTracking()
+        } catch let error as LocationResolverError {
+            errorMessage = error.errorDescription
         } catch let error as APIClientError {
             errorMessage = FaceAuthErrorMapper.message(for: error) ?? error.userMessage ?? "Checkout failed. Please try again."
         } catch {
@@ -641,12 +706,51 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
         }
     }
 
-    private func reverseGeocode(location: CLLocation) async throws -> String {
-        let placemarks = try await geocoder.reverseGeocodeLocation(location)
-        guard let place = placemarks.first else { return "Unknown Place" }
-        let parts = [place.name, place.locality, place.administrativeArea].compactMap { $0 }
-        if parts.isEmpty { return "Unknown Place" }
-        return parts.joined(separator: ", ")
+    private func resolveLocationForAttendance(preferCached: Bool = false) async throws -> CLLocation {
+        if let prefetchedLocation {
+            self.prefetchedLocation = nil
+            return prefetchedLocation
+        }
+        if preferCached, let cached = workSessionTracker.consumeLastKnownLocation() {
+            return cached
+        }
+        if preferCached {
+            workSessionTracker.stop()
+        }
+        return try await locationResolver.resolveCurrentLocation(timeout: preferCached ? 8 : 12)
+    }
+
+    private func reverseGeocode(location: CLLocation) async -> String {
+        let fallback = String(
+            format: "Location %.4f, %.4f",
+            location.coordinate.latitude,
+            location.coordinate.longitude
+        )
+
+        return await withTaskGroup(of: String?.self) { group in
+            group.addTask { [geocoder] in
+                do {
+                    let placemarks = try await geocoder.reverseGeocodeLocation(location)
+                    guard let place = placemarks.first else { return nil }
+                    let parts = [place.name, place.locality, place.administrativeArea].compactMap { $0 }
+                    return parts.isEmpty ? nil : parts.joined(separator: ", ")
+                } catch {
+                    return nil
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                return nil
+            }
+
+            for await result in group {
+                if let address = result {
+                    group.cancelAll()
+                    return address
+                }
+            }
+            return fallback
+        }
     }
 
     private func configureTimer() {
@@ -698,14 +802,14 @@ final class ExecutiveAttendanceViewModel: ObservableObject {
         isTrackingLocation = true
         defer { isTrackingLocation = false }
         do {
-            let address = try await reverseGeocode(location: location)
+            let address = await reverseGeocode(location: location)
             _ = try await attendanceService.trackLocation(
                 latitude: location.coordinate.latitude,
                 longitude: location.coordinate.longitude,
                 address: address
             )
         } catch {
-            let address = (try? await reverseGeocode(location: location)) ?? "Unknown Place"
+            let address = await reverseGeocode(location: location)
             LocationTrackQueue.enqueue(
                 latitude: location.coordinate.latitude,
                 longitude: location.coordinate.longitude,
@@ -848,73 +952,123 @@ struct ExecutiveHomeView: View {
 
 final class LocationResolver: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
-    private var continuation: CheckedContinuation<CLLocation, Error>?
+    private var locationContinuation: CheckedContinuation<CLLocation, Error>?
     private var authorizationContinuation: CheckedContinuation<CLAuthorizationStatus, Never>?
+    private var timeoutTask: Task<Void, Never>?
 
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
     }
 
-    func resolveCurrentLocation() async throws -> CLLocation {
+    @MainActor
+    func resolveCurrentLocation(timeout seconds: TimeInterval = 12) async throws -> CLLocation {
         var status = manager.authorizationStatus
         if status == .notDetermined {
             status = await requestAuthorization()
         }
         if status == .denied || status == .restricted {
-            throw NSError(domain: "LocationResolver", code: 1, userInfo: [NSLocalizedDescriptionKey: "Location permission denied"])
+            throw LocationResolverError.permissionDenied
         }
+
         return try await withCheckedThrowingContinuation { continuation in
-            self.continuation = continuation
-            self.manager.requestLocation()
+            locationContinuation = continuation
+            manager.requestLocation()
+
+            timeoutTask?.cancel()
+            timeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                self?.finishLocation(with: .failure(LocationResolverError.timedOut))
+            }
         }
     }
 
+    @MainActor
     private func requestAuthorization() async -> CLAuthorizationStatus {
         await withCheckedContinuation { continuation in
-            self.authorizationContinuation = continuation
-            self.manager.requestWhenInUseAuthorization()
+            authorizationContinuation = continuation
+            manager.requestWhenInUseAuthorization()
         }
     }
 
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        guard manager.authorizationStatus != .notDetermined else { return }
-        authorizationContinuation?.resume(returning: manager.authorizationStatus)
-        authorizationContinuation = nil
-    }
-
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.first else {
-            continuation?.resume(throwing: NSError(domain: "LocationResolver", code: 2, userInfo: [NSLocalizedDescriptionKey: "Location unavailable"]))
-            continuation = nil
-            return
+    @MainActor
+    private func finishLocation(with result: Result<CLLocation, Error>) {
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        guard let continuation = locationContinuation else { return }
+        locationContinuation = nil
+        switch result {
+        case .success(let location):
+            continuation.resume(returning: location)
+        case .failure(let error):
+            continuation.resume(throwing: error)
         }
-        continuation?.resume(returning: location)
-        continuation = nil
     }
 
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        continuation?.resume(throwing: error)
-        continuation = nil
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in
+            guard manager.authorizationStatus != .notDetermined else { return }
+            authorizationContinuation?.resume(returning: manager.authorizationStatus)
+            authorizationContinuation = nil
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        Task { @MainActor in
+            guard let location = locations.last else {
+                finishLocation(with: .failure(LocationResolverError.unavailable))
+                return
+            }
+            finishLocation(with: .success(location))
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor in
+            finishLocation(with: .failure(error))
+        }
+    }
+}
+
+enum LocationResolverError: LocalizedError {
+    case permissionDenied
+    case timedOut
+    case unavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .permissionDenied:
+            return "Location permission is required for attendance. Enable it in Settings."
+        case .timedOut:
+            return "Unable to get your location in time. Move to an open area and try again."
+        case .unavailable:
+            return "Current location is unavailable. Try again in a moment."
+        }
     }
 }
 
 struct SelfieCameraView: View {
     @Binding var image: UIImage?
+    var captureHint: String = "Take a clear selfie"
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Group {
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                SystemSelfieCameraPicker(image: $image, onCancel: { dismiss() })
-                    .ignoresSafeArea()
+            if FrontCameraCaptureController.isFrontCameraAvailable {
+                FrontCameraCaptureController(
+                    image: $image,
+                    captureHint: captureHint,
+                    onCancel: { dismiss() }
+                )
+                .ignoresSafeArea()
             } else {
                 VStack(spacing: 16) {
                     Image(systemName: "camera.fill")
                         .font(.system(size: 48))
                         .foregroundStyle(.secondary)
-                    Text("Camera is not available on this device.")
+                    Text("Front camera is not available on this device.")
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                     Button("Close") { dismiss() }
@@ -923,57 +1077,330 @@ struct SelfieCameraView: View {
                 .padding()
             }
         }
-        .onChange(of: image) { _, newImage in
-            if newImage != nil {
-                dismiss()
-            }
+        // Parent views dismiss the cover when `image` is set (avoids cancel/submit race).
+        .onAppear {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
 }
 
-private struct SystemSelfieCameraPicker: UIViewControllerRepresentable {
+/// Front-facing selfie capture only — avoids UIImagePickerController probing rear/triple cameras.
+private struct FrontCameraCaptureController: UIViewControllerRepresentable {
     @Binding var image: UIImage?
+    var captureHint: String = "Take a clear selfie"
     let onCancel: () -> Void
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
+    static var isFrontCameraAvailable: Bool {
+        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) != nil
     }
 
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.cameraDevice = .front
-        picker.cameraCaptureMode = .photo
-        picker.allowsEditing = true
-        picker.delegate = context.coordinator
-        picker.modalPresentationStyle = .fullScreen
-        return picker
+    func makeUIViewController(context: Context) -> FrontCameraViewController {
+        FrontCameraViewController(
+            onCapture: { captured in
+                image = captured
+            },
+            onCancel: onCancel,
+            captureHint: captureHint
+        )
     }
 
-    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+    func updateUIViewController(_ uiViewController: FrontCameraViewController, context: Context) {}
+}
 
-    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
-        private let parent: SystemSelfieCameraPicker
+private final class FrontCameraViewController: UIViewController, AVCapturePhotoCaptureDelegate {
+    private let session = AVCaptureSession()
+    private let sessionQueue = DispatchQueue(label: "com.geonexis.front-camera.session")
+    private let photoOutput = AVCapturePhotoOutput()
+    private var previewLayer: AVCaptureVideoPreviewLayer?
+    private let onCapture: (UIImage?) -> Void
+    private let onCancel: () -> Void
+    private let captureHint: String
+    private var isConfigured = false
+    private var hasStarted = false
+    private var didFinishCapture = false
+    private var lastRecoveryAttempt = Date.distantPast
+    private var interruptionObserver: NSObjectProtocol?
+    private var runtimeErrorObserver: NSObjectProtocol?
 
-        init(parent: SystemSelfieCameraPicker) {
-            self.parent = parent
-        }
+    init(onCapture: @escaping (UIImage?) -> Void, onCancel: @escaping () -> Void, captureHint: String = "Take a clear selfie") {
+        self.onCapture = onCapture
+        self.onCancel = onCancel
+        self.captureHint = captureHint
+        super.init(nibName: nil, bundle: nil)
+    }
 
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            parent.onCancel()
-        }
+    required init?(coder: NSCoder) {
+        nil
+    }
 
-        func imagePickerController(
-            _ picker: UIImagePickerController,
-            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
-        ) {
-            if let edited = info[.editedImage] as? UIImage {
-                parent.image = edited
-            } else if let original = info[.originalImage] as? UIImage {
-                parent.image = original
-            } else {
-                parent.onCancel()
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        setupControls()
+        observeSessionNotifications()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !hasStarted else { return }
+        hasStarted = true
+        sessionQueue.async { [weak self] in
+            self?.prepareAudioForCamera()
+            self?.configureSessionIfNeeded()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self?.sessionQueue.async {
+                    self?.startSessionIfNeeded()
+                }
             }
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        previewLayer?.frame = view.bounds
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        hasStarted = false
+        sessionQueue.async { [weak self] in
+            self?.stopSessionIfNeeded()
+        }
+    }
+
+    deinit {
+        if let interruptionObserver {
+            NotificationCenter.default.removeObserver(interruptionObserver)
+        }
+        if let runtimeErrorObserver {
+            NotificationCenter.default.removeObserver(runtimeErrorObserver)
+        }
+        sessionQueue.async { [session] in
+            if session.isRunning {
+                session.stopRunning()
+            }
+        }
+    }
+
+    private func prepareAudioForCamera() {
+        let audioSession = AVAudioSession.sharedInstance()
+        try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+        try? audioSession.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker])
+        try? audioSession.setActive(true)
+    }
+
+    private func configureSessionIfNeeded() {
+        guard !isConfigured else { return }
+
+        session.beginConfiguration()
+        session.automaticallyConfiguresApplicationAudioSession = false
+
+        for input in session.inputs {
+            session.removeInput(input)
+        }
+        for output in session.outputs {
+            session.removeOutput(output)
+        }
+
+        if session.canSetSessionPreset(.medium) {
+            session.sessionPreset = .medium
+        } else if session.canSetSessionPreset(.high) {
+            session.sessionPreset = .high
+        } else {
+            session.sessionPreset = .photo
+        }
+
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) else {
+            session.commitConfiguration()
+            DispatchQueue.main.async { [weak self] in self?.onCancel() }
+            return
+        }
+
+        do {
+            try device.lockForConfiguration()
+            if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
+            device.unlockForConfiguration()
+
+            let input = try AVCaptureDeviceInput(device: device)
+            guard session.canAddInput(input) else {
+                session.commitConfiguration()
+                DispatchQueue.main.async { [weak self] in self?.onCancel() }
+                return
+            }
+            session.addInput(input)
+
+            guard session.canAddOutput(photoOutput) else {
+                session.commitConfiguration()
+                DispatchQueue.main.async { [weak self] in self?.onCancel() }
+                return
+            }
+            session.addOutput(photoOutput)
+            if let connection = photoOutput.connection(with: .video) {
+                if connection.isVideoMirroringSupported {
+                    connection.automaticallyAdjustsVideoMirroring = false
+                    connection.isVideoMirrored = true
+                }
+            }
+
+            session.commitConfiguration()
+            isConfigured = true
+
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if self.previewLayer == nil {
+                    let layer = AVCaptureVideoPreviewLayer(session: self.session)
+                    layer.videoGravity = .resizeAspectFill
+                    layer.frame = self.view.bounds
+                    self.view.layer.insertSublayer(layer, at: 0)
+                    self.previewLayer = layer
+                }
+            }
+        } catch {
+            session.commitConfiguration()
+            DispatchQueue.main.async { [weak self] in self?.onCancel() }
+        }
+    }
+
+    private func setupControls() {
+        let cancelButton = UIButton(type: .system)
+        cancelButton.setImage(UIImage(systemName: "xmark"), for: .normal)
+        cancelButton.tintColor = .white
+        cancelButton.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+        cancelButton.layer.cornerRadius = 18
+        cancelButton.translatesAutoresizingMaskIntoConstraints = false
+        cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
+        view.addSubview(cancelButton)
+
+        let captureButton = UIButton(type: .custom)
+        captureButton.translatesAutoresizingMaskIntoConstraints = false
+        captureButton.backgroundColor = .white
+        captureButton.layer.cornerRadius = 34
+        captureButton.layer.borderWidth = 4
+        captureButton.layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
+        captureButton.addTarget(self, action: #selector(captureTapped), for: .touchUpInside)
+        view.addSubview(captureButton)
+
+        let hintLabel = UILabel()
+        hintLabel.text = captureHint
+        hintLabel.textColor = .white
+        hintLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        hintLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(hintLabel)
+
+        NSLayoutConstraint.activate([
+            cancelButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            cancelButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            cancelButton.widthAnchor.constraint(equalToConstant: 36),
+            cancelButton.heightAnchor.constraint(equalToConstant: 36),
+
+            captureButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            captureButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -28),
+            captureButton.widthAnchor.constraint(equalToConstant: 68),
+            captureButton.heightAnchor.constraint(equalToConstant: 68),
+
+            hintLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            hintLabel.bottomAnchor.constraint(equalTo: captureButton.topAnchor, constant: -14),
+        ])
+    }
+
+    private func observeSessionNotifications() {
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: .AVCaptureSessionWasInterrupted,
+            object: session,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self else { return }
+            self.sessionQueue.async {
+                self.stopSessionIfNeeded()
+            }
+            _ = notification
+        }
+
+        runtimeErrorObserver = NotificationCenter.default.addObserver(
+            forName: .AVCaptureSessionRuntimeError,
+            object: session,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self else { return }
+            let now = Date()
+            guard now.timeIntervalSince(self.lastRecoveryAttempt) > 2 else { return }
+            self.lastRecoveryAttempt = now
+
+            let shouldReset = (notification.userInfo?[AVCaptureSessionErrorKey] as? AVError)?.code == .mediaServicesWereReset
+            self.sessionQueue.async {
+                self.stopSessionIfNeeded()
+                if shouldReset {
+                    self.isConfigured = false
+                }
+                self.prepareAudioForCamera()
+                self.configureSessionIfNeeded()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    self.sessionQueue.async {
+                        self.startSessionIfNeeded()
+                    }
+                }
+            }
+        }
+    }
+
+    private func startSessionIfNeeded() {
+        guard isConfigured, !session.isRunning else { return }
+        session.startRunning()
+    }
+
+    private func stopSessionIfNeeded() {
+        guard session.isRunning else { return }
+        session.stopRunning()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    @objc private func cancelTapped() {
+        sessionQueue.async { [weak self] in
+            self?.stopSessionIfNeeded()
+        }
+        onCancel()
+    }
+
+    @objc private func captureTapped() {
+        guard !didFinishCapture else { return }
+        sessionQueue.async { [weak self] in
+            guard let self, self.session.isRunning, !self.didFinishCapture else { return }
+            let settings: AVCapturePhotoSettings
+            if self.photoOutput.availablePhotoCodecTypes.contains(.jpeg) {
+                settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
+            } else {
+                settings = AVCapturePhotoSettings()
+            }
+            self.photoOutput.capturePhoto(with: settings, delegate: self)
+        }
+    }
+
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishProcessingPhoto photo: AVCapturePhoto,
+        error: Error?
+    ) {
+        // Keep camera open on transient capture failures so login face step is not cancelled.
+        if error != nil {
+            return
+        }
+
+        guard let data = photo.fileDataRepresentation(), var image = UIImage(data: data) else {
+            return
+        }
+
+        image = SelfieImageEncoder.mirroredForFrontCamera(image)
+        didFinishCapture = true
+
+        // Turn camera off immediately after capture (don't wait for sheet dismiss).
+        sessionQueue.async { [weak self] in
+            self?.stopSessionIfNeeded()
+        }
+
+        DispatchQueue.main.async { [weak self] in
+            self?.onCapture(image)
         }
     }
 }
@@ -988,30 +1415,16 @@ struct ExecutiveOnboardingView: View {
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var authSession: AuthSession
 
-    @State private var step: Step = .details
     @State private var fullName = ""
     @State private var phone = ""
-    @State private var selfieImage: UIImage?
-    @State private var showSelfieCamera = false
     @State private var isSubmitting = false
     @State private var errorMessage: String?
-
-    private enum Step {
-        case details
-        case photo
-    }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
                 onboardingHeader
-
-                switch step {
-                case .details:
-                    detailsStep
-                case .photo:
-                    photoStep
-                }
+                detailsStep
 
                 if let errorMessage {
                     errorBanner(errorMessage)
@@ -1026,20 +1439,6 @@ struct ExecutiveOnboardingView: View {
         .onAppear {
             fullName = authSession.currentUser?.fullName ?? ""
             phone = authSession.currentUser?.phone ?? ""
-            if let user = authSession.currentUser,
-               let existingPhone = user.phone,
-               !existingPhone.isEmpty,
-               !user.faceEnrolled {
-                step = .photo
-            }
-        }
-        .fullScreenCover(isPresented: $showSelfieCamera) {
-            SelfieCameraView(image: $selfieImage)
-        }
-        .onChange(of: selfieImage) { _, image in
-            guard let image else { return }
-            Task { await submitPhoto(image) }
-            selfieImage = nil
         }
     }
 
@@ -1054,12 +1453,10 @@ struct ExecutiveOnboardingView: View {
                 )
             }
 
-            Text(step == .details ? "Complete Your Profile" : "Set Up Your Photo")
+            Text("Complete Your Profile")
                 .font(.title2.bold())
 
-            Text(step == .details
-                 ? "Confirm your details before using the app."
-                 : "This photo is linked to your employee ID for Start Work and End Work.")
+            Text("Confirm your name and phone number. Your login photo is captured once at sign-in.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -1097,34 +1494,10 @@ struct ExecutiveOnboardingView: View {
                 }
             }
 
-            PrimaryButton(title: isSubmitting ? "Saving…" : "Continue") {
+            PrimaryButton(title: isSubmitting ? "Saving…" : "Save and Continue") {
                 Task { await saveDetails() }
             }
             .disabled(isSubmitting || fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-    }
-
-    private var photoStep: some View {
-        VStack(spacing: 16) {
-            RoundedCard {
-                VStack(alignment: .leading, spacing: 14) {
-                    enrollmentStep(number: 1, text: "Find good lighting and look at the camera.")
-                    enrollmentStep(number: 2, text: "Remove sunglasses or anything covering your face.")
-                    enrollmentStep(number: 3, text: "Take a clear selfie — only you can use this employee ID.")
-                }
-            }
-
-            PrimaryButton(title: isSubmitting ? "Saving…" : "Take Setup Selfie") {
-                showSelfieCamera = true
-            }
-            .disabled(isSubmitting)
-
-            Button("Back to details") {
-                step = .details
-                errorMessage = nil
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(AppTheme.primary)
         }
     }
 
@@ -1142,33 +1515,10 @@ struct ExecutiveOnboardingView: View {
 
         do {
             _ = try await container.authService.updateProfile(fullName: trimmedName, phone: trimmedPhone)
-            step = .photo
         } catch let error as APIClientError {
             errorMessage = error.userMessage ?? "Unable to save your details."
         } catch {
             errorMessage = "Unable to save your details. Please try again."
-        }
-    }
-
-    private func submitPhoto(_ image: UIImage) async {
-        guard let selfieJPEG = image.jpegData(compressionQuality: 0.85) else {
-            errorMessage = "Unable to process selfie image."
-            return
-        }
-
-        isSubmitting = true
-        errorMessage = nil
-        defer { isSubmitting = false }
-
-        do {
-            if let employeeId = authSession.currentUser?.employeeId {
-                ProfilePhotoStore.save(employeeId: employeeId, jpegData: selfieJPEG)
-            }
-            _ = try await container.authService.enrollFace(selfieJPEG: selfieJPEG)
-        } catch let error as APIClientError {
-            errorMessage = FaceAuthErrorMapper.message(for: error) ?? error.userMessage ?? "Photo setup failed."
-        } catch {
-            errorMessage = "Photo setup failed. Please try again."
         }
     }
 
@@ -1407,10 +1757,12 @@ struct CreateCustomerView: View {
 
 private struct CustomerListContent: View {
     @StateObject private var viewModel: ExecutiveMeetingsViewModel
+    private let meetingService: MeetingServiceProtocol
     @State private var showCreateCustomer = false
     @State private var createdCustomer: CustomerDTO?
 
     init(meetingService: MeetingServiceProtocol) {
+        self.meetingService = meetingService
         _viewModel = StateObject(wrappedValue: ExecutiveMeetingsViewModel(meetingService: meetingService))
     }
 
@@ -1424,7 +1776,7 @@ private struct CustomerListContent: View {
             }
             ForEach(viewModel.customers) { customer in
                 NavigationLink {
-                    MeetingSessionView(customer: customer)
+                    MeetingSessionView(customer: customer, meetingService: meetingService)
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(customer.name).font(.headline)
@@ -1453,7 +1805,7 @@ private struct CustomerListContent: View {
             }
         }
         .navigationDestination(item: $createdCustomer) { customer in
-            MeetingSessionView(customer: customer)
+            MeetingSessionView(customer: customer, meetingService: meetingService)
         }
         .task { await viewModel.load() }
         .refreshable { await viewModel.load() }
@@ -1461,39 +1813,68 @@ private struct CustomerListContent: View {
 }
 
 struct MeetingSessionView: View {
-    @EnvironmentObject private var container: AppContainer
-    let customer: CustomerDTO
-    @State private var speechService: SpeechRecognitionService?
-    @State private var viewModel: MeetingViewModel?
+    @StateObject private var holder: MeetingSessionHolder
+
+    init(customer: CustomerDTO? = nil, meetingService: MeetingServiceProtocol) {
+        _holder = StateObject(wrappedValue: MeetingSessionHolder(customer: customer, meetingService: meetingService))
+    }
+
+    var body: some View {
+        MeetingSessionContent(
+            viewModel: holder.viewModel,
+            speechService: holder.speechService
+        )
+        .navigationTitle(holder.viewModel.sessionTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear {
+            // Stop mic/chunk timers if user navigates away mid-session.
+            holder.speechService.stopStreaming()
+        }
+    }
+}
+
+/// Observes view model + speech service so Start/End/transcript UI update live.
+private struct MeetingSessionContent: View {
+    @ObservedObject var viewModel: MeetingViewModel
+    @ObservedObject var speechService: SpeechRecognitionService
     @State private var manualNotes = ""
 
     var body: some View {
-        Group {
-            if let viewModel, let speechService {
-                meetingBody(viewModel: viewModel, speechService: speechService)
-            } else {
-                ProgressView("Preparing meeting...")
-            }
-        }
-        .navigationTitle(customer.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            if viewModel == nil {
-                let speech = SpeechRecognitionService(meetingService: container.meetingService)
-                speechService = speech
-                viewModel = MeetingViewModel(
-                    customer: customer,
-                    meetingService: container.meetingService,
-                    speechService: speech
-                )
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func meetingBody(viewModel: MeetingViewModel, speechService: SpeechRecognitionService) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if viewModel.activeMeeting == nil, viewModel.completedMeeting == nil {
+                    RoundedCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Customer Name")
+                                .font(.subheadline.weight(.semibold))
+                            TextField("Enter customer / company name", text: $viewModel.customerName)
+                                .textInputAutocapitalization(.words)
+                                .autocorrectionDisabled()
+                                .padding(12)
+                                .background(Color(.secondarySystemBackground))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                            Text("Required before starting the meeting.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                if let meeting = viewModel.activeMeeting {
+                    RoundedCard {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("Meeting in progress", systemImage: "clock.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(AppTheme.primary)
+                            if let startTime = meeting.startTime {
+                                Text("Started: \(meeting.meetingDate) \(startTime) UTC")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
                 if speechService.isRecording {
                     HStack(spacing: 8) {
                         Circle()
@@ -1501,21 +1882,17 @@ struct MeetingSessionView: View {
                             .frame(width: 10, height: 10)
                         Text(
                             speechService.isTranscribing
-                                ? "Recording — transcribing with Whisper..."
+                                ? "Recording — transcribing..."
                                 : "Recording — speak clearly near the phone"
                         )
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
                     }
-                } else if viewModel.activeMeeting != nil {
-                    Text("Meeting in progress — use Additional Notes if Whisper is unavailable.")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
                 }
 
                 RoundedCard {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Live Transcript (Whisper)")
+                        Text("Live Transcript")
                             .font(.subheadline.weight(.semibold))
                         Text(speechService.liveTranscript.isEmpty ? "Your words will appear here as you speak." : speechService.liveTranscript)
                             .font(.body)
@@ -1536,7 +1913,7 @@ struct MeetingSessionView: View {
                     }
                 }
 
-                if let speechError = speechService.lastErrorMessage, speechService.isRecording {
+                if let speechError = speechService.lastErrorMessage {
                     Text(speechError)
                         .font(.footnote)
                         .foregroundStyle(.orange)
@@ -1547,6 +1924,16 @@ struct MeetingSessionView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Label("Meeting saved and sent to your manager", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
+                            if let startTime = completed.startTime {
+                                Text("Start: \(completed.meetingDate) \(startTime) UTC")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let endTime = completed.endTime {
+                                Text("End: \(completed.meetingDate) \(endTime) UTC")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                             if let duration = completed.durationSeconds {
                                 Text("Duration: \(formatDuration(duration))")
                                     .font(.subheadline)
@@ -1555,9 +1942,14 @@ struct MeetingSessionView: View {
                                 Text(notes)
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(4)
+                                    .lineLimit(6)
                             }
                         }
+                    }
+
+                    PrimaryButton(title: "Start Another Meeting") {
+                        manualNotes = ""
+                        viewModel.resetSession()
                     }
                 }
 
@@ -1565,17 +1957,19 @@ struct MeetingSessionView: View {
                     Text(error).foregroundStyle(.red).font(.footnote)
                 }
 
-                HStack(spacing: 12) {
-                    PrimaryButton(title: viewModel.isLoading ? "Starting..." : (speechService.isRecording ? "Recording..." : "Start Meeting")) {
-                        Task { await viewModel.startMeeting() }
+                if viewModel.completedMeeting == nil {
+                    if viewModel.activeMeeting == nil {
+                        PrimaryButton(title: viewModel.isLoading ? "Starting..." : "Start Meeting") {
+                            Task { await viewModel.startMeeting() }
+                        }
+                        .disabled(viewModel.isLoading || !viewModel.canStartMeeting)
+                    } else {
+                        PrimaryButton(title: viewModel.isLoading ? "Sending..." : "End Meeting & Send") {
+                            viewModel.updateManualNotes(manualNotes)
+                            Task { await viewModel.endMeeting() }
+                        }
+                        .disabled(viewModel.isLoading)
                     }
-                    .disabled(viewModel.isLoading || speechService.isRecording || viewModel.completedMeeting != nil)
-
-                    PrimaryButton(title: viewModel.isLoading ? "Saving..." : "End Meeting") {
-                        viewModel.updateManualNotes(manualNotes)
-                        Task { await viewModel.endMeeting() }
-                    }
-                    .disabled(viewModel.isLoading || viewModel.activeMeeting == nil)
                 }
             }
             .padding()
@@ -1614,44 +2008,18 @@ struct ProfileView: View {
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var router: AppRouter
     @State private var isLoggingOut = false
-    @State private var showPhotoOptions = false
-    @State private var showSelfieCamera = false
-    @State private var showPhotoLibrary = false
-    @State private var selectedPhotoItem: PhotosPickerItem?
-    @State private var selfieImage: UIImage?
-    @State private var isUpdatingPhoto = false
-    @State private var errorMessage: String?
-    @State private var successMessage: String?
-    @State private var avatarVersion = 0
 
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
                 if let user = authSession.currentUser {
                     VStack(spacing: 12) {
-                        ZStack(alignment: .bottomTrailing) {
-                            ProfileAvatarView(
-                                photoURL: user.profilePhotoURL,
-                                name: user.fullName,
-                                employeeId: user.employeeId,
-                                size: 112
-                            )
-                            .id(avatarVersion)
-
-                            Button {
-                                showPhotoOptions = true
-                            } label: {
-                                Image(systemName: "camera.fill")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(.white)
-                                    .padding(8)
-                                    .background(AppTheme.primary)
-                                    .clipShape(Circle())
-                                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
-                            }
-                            .disabled(isUpdatingPhoto)
-                            .accessibilityLabel("Update profile photo")
-                        }
+                        ProfileAvatarView(
+                            photoURL: user.profilePhotoURL,
+                            name: user.fullName,
+                            employeeId: user.employeeId,
+                            size: 112
+                        )
 
                         Text(user.fullName)
                             .font(.title2.bold())
@@ -1673,142 +2041,25 @@ struct ProfileView: View {
                             .background(AppTheme.primary.opacity(0.12))
                             .clipShape(Capsule())
 
-                        Button {
-                            showPhotoOptions = true
-                        } label: {
-                            Label(
-                                user.faceEnrolled ? "Change Photo" : "Add Photo",
-                                systemImage: "photo.on.rectangle.angled"
-                            )
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(isUpdatingPhoto)
-
-                        if isUpdatingPhoto {
-                            ProgressView("Updating photo…")
+                        if user.role == .executive {
+                            Text("Your login photo is set once at sign-in and cannot be changed.")
                                 .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 4)
                         }
                     }
-                }
-
-                if let errorMessage {
-                    profileMessageBanner(message: errorMessage, tint: .orange, icon: "exclamationmark.triangle.fill")
-                }
-
-                if let successMessage {
-                    profileMessageBanner(message: successMessage, tint: .green, icon: "checkmark.circle.fill")
                 }
 
                 PrimaryButton(title: isLoggingOut ? "Logging out..." : "Logout") {
                     Task { await performLogout() }
                 }
-                .disabled(isLoggingOut || isUpdatingPhoto)
+                .disabled(isLoggingOut)
             }
             .padding()
         }
         .navigationTitle("Employee Profile")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Profile Photo", isPresented: $showPhotoOptions, titleVisibility: .visible) {
-            Button("Take Photo") {
-                showSelfieCamera = true
-            }
-            Button("Choose from Library") {
-                showPhotoLibrary = true
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Use a clear photo of your face. This image is linked to your employee ID for attendance.")
-        }
-        .photosPicker(
-            isPresented: $showPhotoLibrary,
-            selection: $selectedPhotoItem,
-            matching: .images,
-            photoLibrary: .shared()
-        )
-        .fullScreenCover(isPresented: $showSelfieCamera) {
-            SelfieCameraView(image: $selfieImage)
-        }
-        .onChange(of: selfieImage) { _, image in
-            guard let image else { return }
-            Task { await submitPhoto(image) }
-            selfieImage = nil
-        }
-        .onChange(of: selectedPhotoItem) { _, item in
-            guard let item else { return }
-            Task { await loadLibraryPhoto(item) }
-        }
-    }
-
-    private func profileMessageBanner(message: String, tint: Color, icon: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon)
-                .foregroundStyle(tint)
-            Text(message)
-                .font(.footnote)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func loadLibraryPhoto(_ item: PhotosPickerItem) async {
-        defer {
-            Task { @MainActor in
-                selectedPhotoItem = nil
-            }
-        }
-
-        do {
-            guard let data = try await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data) else {
-                await MainActor.run {
-                    errorMessage = "Unable to load the selected image."
-                    successMessage = nil
-                }
-                return
-            }
-            await submitPhoto(image)
-        } catch {
-            await MainActor.run {
-                errorMessage = "Unable to load the selected image."
-                successMessage = nil
-            }
-        }
-    }
-
-    private func submitPhoto(_ image: UIImage) async {
-        guard let selfieJPEG = image.jpegData(compressionQuality: 0.85) else {
-            errorMessage = "Unable to process image."
-            successMessage = nil
-            return
-        }
-
-        isUpdatingPhoto = true
-        errorMessage = nil
-        successMessage = nil
-        defer { isUpdatingPhoto = false }
-
-        do {
-            if let employeeId = authSession.currentUser?.employeeId {
-                ProfilePhotoStore.save(employeeId: employeeId, jpegData: selfieJPEG)
-                avatarVersion += 1
-            }
-            if authSession.currentUser?.role == .executive {
-                _ = try await container.authService.enrollFace(selfieJPEG: selfieJPEG)
-            } else {
-                _ = try await container.authService.uploadProfilePhoto(photoJPEG: selfieJPEG)
-            }
-            successMessage = "Profile photo updated."
-        } catch let error as APIClientError {
-            errorMessage = FaceAuthErrorMapper.message(for: error) ?? error.userMessage ?? "Photo update failed."
-        } catch {
-            errorMessage = "Photo update failed. Please try again."
-        }
     }
 
     private func performLogout() async {

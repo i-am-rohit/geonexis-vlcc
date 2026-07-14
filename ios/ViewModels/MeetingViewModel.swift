@@ -2,20 +2,64 @@ import Combine
 import Foundation
 
 @MainActor
+final class MeetingSessionHolder: ObservableObject {
+    let viewModel: MeetingViewModel
+    let speechService: SpeechRecognitionService
+    private var cancellables = Set<AnyCancellable>()
+
+    init(customer: CustomerDTO? = nil, meetingService: MeetingServiceProtocol) {
+        let speech = SpeechRecognitionService(meetingService: meetingService)
+        speechService = speech
+        viewModel = MeetingViewModel(
+            customer: customer,
+            meetingService: meetingService,
+            speechService: speech
+        )
+
+        // Forward nested ObservableObject updates so SwiftUI refreshes Start/End/transcript UI.
+        viewModel.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        speech.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+    }
+}
+
+@MainActor
 final class MeetingViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published var activeMeeting: MeetingDTO?
     @Published var completedMeeting: MeetingDTO?
+    @Published var customerName: String = ""
+    @Published private(set) var resolvedCustomer: CustomerDTO?
 
-    let customer: CustomerDTO
+    private let initialCustomer: CustomerDTO?
     private let meetingService: MeetingServiceProtocol
     private let speechService: SpeechRecognitionService
     private let locationResolver = LocationResolver()
     private var manualNotes = ""
 
-    init(customer: CustomerDTO, meetingService: MeetingServiceProtocol, speechService: SpeechRecognitionService) {
-        self.customer = customer
+    var sessionTitle: String {
+        let trimmed = customerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        return resolvedCustomer?.name ?? initialCustomer?.name ?? "Meeting"
+    }
+
+    var canStartMeeting: Bool {
+        let trimmed = customerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return initialCustomer != nil || resolvedCustomer != nil || !trimmed.isEmpty
+    }
+
+    init(
+        customer: CustomerDTO? = nil,
+        meetingService: MeetingServiceProtocol,
+        speechService: SpeechRecognitionService
+    ) {
+        self.initialCustomer = customer
+        self.resolvedCustomer = customer
+        self.customerName = customer?.name ?? ""
         self.meetingService = meetingService
         self.speechService = speechService
     }
@@ -28,12 +72,50 @@ final class MeetingViewModel: ObservableObject {
         speechService.isRecording
     }
 
+    func resetSession() {
+        speechService.stopStreaming()
+        speechService.resetTranscript()
+        activeMeeting = nil
+        completedMeeting = nil
+        manualNotes = ""
+        errorMessage = nil
+        if initialCustomer == nil {
+            resolvedCustomer = nil
+            customerName = ""
+        }
+    }
+
     func startMeeting() async {
+        if activeMeeting != nil {
+            errorMessage = "Meeting already in progress. Tap End Meeting & Send when finished."
+            return
+        }
+
+        let trimmedName = customerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canStartMeeting else {
+            errorMessage = "Enter the customer name before starting the meeting."
+            return
+        }
+
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
         do {
-            try await speechService.requestPermissions()
+            var customerID = resolvedCustomer?.id ?? initialCustomer?.id
+            if customerID == nil {
+                let created = try await meetingService.createCustomer(
+                    name: trimmedName,
+                    phone: nil,
+                    email: nil,
+                    address: nil,
+                    city: nil,
+                    state: nil
+                )
+                resolvedCustomer = created
+                customerID = created.id
+                customerName = created.name
+            }
+
             var latitude: Double?
             var longitude: Double?
             if let location = try? await locationResolver.resolveCurrentLocation() {
@@ -41,15 +123,25 @@ final class MeetingViewModel: ObservableObject {
                 longitude = location.coordinate.longitude
             }
             let meeting = try await meetingService.startMeeting(
-                customerID: customer.id,
+                customerID: customerID,
                 latitude: latitude,
                 longitude: longitude
             )
             activeMeeting = meeting
+            completedMeeting = nil
             speechService.resetTranscript()
-            try speechService.startStreaming(meetingID: meeting.id)
-        } catch let error as SpeechRecognitionError {
-            errorMessage = error.localizedDescription
+
+            do {
+                try await speechService.requestPermissions()
+                try speechService.startStreaming(meetingID: meeting.id)
+            } catch let error as SpeechRecognitionError {
+                // Meeting is active — still allow End; surface mic issue clearly.
+                errorMessage = error.localizedDescription
+                speechService.reportIssue(error.localizedDescription)
+            } catch {
+                errorMessage = error.localizedDescription
+                speechService.reportIssue(error.localizedDescription)
+            }
         } catch let error as APIClientError {
             errorMessage = error.userMessage ?? "Unable to start meeting."
         } catch {
@@ -58,22 +150,17 @@ final class MeetingViewModel: ObservableObject {
     }
 
     func endMeeting() async {
+        guard let meeting = activeMeeting else {
+            errorMessage = "Start the meeting first."
+            return
+        }
+
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
 
-        guard let meeting = activeMeeting else { return }
-
         let speechText = await speechService.finalizeTranscript()
         let transcript = Self.combineTranscript(speech: speechText, manual: manualNotes)
-        guard !transcript.isEmpty else {
-            if let speechError = speechService.lastErrorMessage {
-                errorMessage = "No notes captured. \(speechError)"
-            } else {
-                errorMessage = "No notes captured. Speak clearly during the meeting or type notes below."
-            }
-            return
-        }
 
         do {
             completedMeeting = try await meetingService.completeMeeting(
@@ -119,16 +206,25 @@ final class ExecutiveMeetingsViewModel: ObservableObject {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
+
         do {
-            async let customersTask = meetingService.listCustomers()
-            async let meetingsTask = meetingService.listMyMeetings(limit: 20)
-            let (loadedCustomers, loadedMeetings) = try await (customersTask, meetingsTask)
-            customers = loadedCustomers
-            meetings = loadedMeetings
+            customers = try await meetingService.listCustomers()
         } catch let error as APIClientError {
-            errorMessage = error.userMessage ?? "Unable to load meetings."
+            errorMessage = error.userMessage ?? "Unable to load customers."
         } catch {
-            errorMessage = "Unable to load meetings."
+            errorMessage = "Unable to load customers."
+        }
+
+        do {
+            meetings = try await meetingService.listMyMeetings(limit: 20)
+        } catch let error as APIClientError {
+            if errorMessage == nil {
+                errorMessage = error.userMessage ?? "Unable to load meetings."
+            }
+        } catch {
+            if errorMessage == nil {
+                errorMessage = "Unable to load meetings."
+            }
         }
     }
 

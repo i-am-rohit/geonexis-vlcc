@@ -14,6 +14,15 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+INSIGHTS_MODEL_FALLBACKS = (
+    "llama3.2",
+    "llama3.2:latest",
+    "llama3.1:8b",
+    "llama3.1",
+    "mistral:latest",
+    "phi3:latest",
+)
+
 INSIGHTS_SYSTEM_PROMPT = """You are an enterprise field-meeting analyst for Geonexis x VLCC.
 Analyze customer meeting transcripts from field executives.
 
@@ -48,7 +57,6 @@ class AIService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Transcript is empty")
 
         base_url = self.settings.ollama_base_url.rstrip("/")
-        model = self.settings.ollama_model
         if not base_url:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -61,20 +69,22 @@ class AIService:
             f"TRANSCRIPT:\n{transcript[:12000]}"
         )
 
-        payload = {
-            "model": model,
-            "messages": [
-                {"role": "system", "content": INSIGHTS_SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt},
-            ],
-            "stream": False,
-            "format": "json",
-        }
-
         chat_url = f"{base_url}/api/chat"
         try:
             async with httpx.AsyncClient(timeout=self.settings.ollama_timeout_seconds) as client:
+                model = await self._resolve_ollama_model(client, base_url)
+                payload = {
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": INSIGHTS_SYSTEM_PROMPT},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "stream": False,
+                    "format": "json",
+                }
                 response = await client.post(chat_url, json=payload)
+        except HTTPException:
+            raise
         except httpx.RequestError as exc:
             logger.warning("ollama.request_failed", error=str(exc))
             raise HTTPException(
@@ -84,6 +94,11 @@ class AIService:
 
         if response.status_code >= 400:
             detail = response.text.strip() or "Ollama request failed"
+            if "not found" in detail.lower():
+                detail = (
+                    f"{detail}. Install a model with: ollama pull llama3.2 "
+                    f"(or set OLLAMA_MODEL to an installed model)"
+                )
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail[:500])
 
         body = response.json()
@@ -95,6 +110,46 @@ class AIService:
         parsed["model"] = model
         parsed["provider"] = "ollama"
         return parsed
+
+    async def _resolve_ollama_model(self, client: httpx.AsyncClient, base_url: str) -> str:
+        """Pick the configured Ollama model, or the first compatible installed fallback."""
+        configured = self.settings.ollama_model.strip()
+        candidates: list[str] = []
+        if configured:
+            candidates.append(configured)
+        candidates.extend(name for name in INSIGHTS_MODEL_FALLBACKS if name not in candidates)
+
+        installed: set[str] = set()
+        try:
+            tags_response = await client.get(f"{base_url}/api/tags")
+            if tags_response.status_code == 200:
+                installed = {
+                    str(item.get("name", "")).strip()
+                    for item in tags_response.json().get("models", [])
+                    if item.get("name")
+                }
+        except httpx.RequestError:
+            return configured or INSIGHTS_MODEL_FALLBACKS[0]
+
+        if not installed:
+            return configured or INSIGHTS_MODEL_FALLBACKS[0]
+
+        for candidate in candidates:
+            if candidate in installed:
+                return candidate
+            candidate_base = candidate.split(":", 1)[0]
+            for name in installed:
+                if name.split(":", 1)[0] == candidate_base:
+                    logger.info("ollama.model_fallback", requested=candidate, using=name)
+                    return name
+
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=(
+                f"No Ollama chat model found. Install one with: ollama pull llama3.2 "
+                f"(configured: {configured or 'unset'})"
+            ),
+        )
 
     def open_web_ui_url(self) -> str | None:
         url = self.settings.open_web_ui_url.strip()

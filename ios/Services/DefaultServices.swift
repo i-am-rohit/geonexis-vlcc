@@ -55,13 +55,13 @@ final class AuthService: AuthServiceProtocol {
         }
     }
 
-    func login(email: String, password: String) async throws -> UserProfile {
+    func login(email: String, password: String) async throws -> LoginResult {
         try await performPasswordLogin(
             body: LoginRequestBody(email: email.trimmingCharacters(in: .whitespaces), employeeId: nil, password: password)
         )
     }
 
-    func login(employeeId: String, password: String) async throws -> UserProfile {
+    func login(employeeId: String, password: String) async throws -> LoginResult {
         try await performPasswordLogin(
             body: LoginRequestBody(
                 email: nil,
@@ -69,6 +69,33 @@ final class AuthService: AuthServiceProtocol {
                 password: password
             )
         )
+    }
+
+    func completeExecutiveFaceLogin(
+        accessToken: String,
+        refreshToken: String,
+        user: UserProfile,
+        selfieJPEG: Data
+    ) async throws -> UserProfile {
+        let updated = try await (
+            user.faceEnrolled
+                ? verifyFaceOnServer(selfieJPEG: selfieJPEG, bearerToken: accessToken)
+                : enrollFaceOnServer(selfieJPEG: selfieJPEG, bearerToken: accessToken)
+        )
+        let profile = updated.toUserProfile()
+        // Persist avatar only on first enrollment — later logins only verify.
+        return await finalizeLogin(
+            profile: profile,
+            accessToken: accessToken,
+            refreshToken: refreshToken,
+            profilePhotoJPEG: user.faceEnrolled ? nil : selfieJPEG
+        )
+    }
+
+    func cancelPendingExecutiveLogin() async {
+        await MainActor.run {
+            authSession.clear()
+        }
     }
 
     func loginWithFace(employeeId: String, selfieJPEG: Data) async throws -> UserProfile {
@@ -86,17 +113,19 @@ final class AuthService: AuthServiceProtocol {
             profile: response.user.toUserProfile(),
             accessToken: response.accessToken,
             refreshToken: response.refreshToken,
-            profilePhotoJPEG: selfieJPEG
+            profilePhotoJPEG: nil
         )
     }
 
-    private func performPasswordLogin(body: LoginRequestBody) async throws -> UserProfile {
+    private func performPasswordLogin(body: LoginRequestBody) async throws -> LoginResult {
         let response: LoginResponse = try await apiClient.post(
             path: "auth/login",
             body: body,
             bearerToken: nil
         )
-        return await finalizeLogin(response: response)
+        // Complete session for every role — face verify is only for Start/End Work.
+        let completed = await finalizeLogin(response: response)
+        return .completed(completed)
     }
 
     private func finalizeLogin(response: LoginResponse) async -> UserProfile {
@@ -165,26 +194,62 @@ final class AuthService: AuthServiceProtocol {
     }
 
     func enrollFace(selfieJPEG: Data) async throws -> UserProfile {
-        let token = await MainActor.run { authSession.accessToken }
+        let (token, faceEnrolled) = await MainActor.run {
+            (authSession.accessToken, authSession.currentUser?.faceEnrolled == true)
+        }
         guard let token else {
             throw APIClientError.httpError(statusCode: 401, message: "Not signed in")
         }
+        if faceEnrolled {
+            throw APIClientError.httpError(
+                statusCode: 400,
+                message: "Photo already registered for this employee ID."
+            )
+        }
 
-        let file = MultipartFile(filename: "face-enrollment.jpg", mimeType: "image/jpeg", data: selfieJPEG)
-        let response: UserProfileResponse = try await apiClient.postMultipart(
-            path: "auth/enroll-face",
-            fields: [:],
-            fileField: "selfie",
-            file: file,
-            bearerToken: token
-        )
-
+        let response = try await enrollFaceOnServer(selfieJPEG: selfieJPEG, bearerToken: token)
         let profile = response.toUserProfile()
         ProfilePhotoStore.save(employeeId: profile.employeeId, jpegData: selfieJPEG)
         await MainActor.run {
             authSession.updateUser(profile)
         }
         return profile
+    }
+
+    func verifyFace(selfieJPEG: Data) async throws -> UserProfile {
+        let token = await MainActor.run { authSession.accessToken }
+        guard let token else {
+            throw APIClientError.httpError(statusCode: 401, message: "Not signed in")
+        }
+
+        let response = try await verifyFaceOnServer(selfieJPEG: selfieJPEG, bearerToken: token)
+        let profile = response.toUserProfile()
+        await MainActor.run {
+            authSession.updateUser(profile)
+        }
+        return profile
+    }
+
+    private func enrollFaceOnServer(selfieJPEG: Data, bearerToken: String) async throws -> UserProfileResponse {
+        let file = MultipartFile(filename: "face-enrollment.jpg", mimeType: "image/jpeg", data: selfieJPEG)
+        return try await apiClient.postMultipart(
+            path: "auth/enroll-face",
+            fields: [:],
+            fileField: "selfie",
+            file: file,
+            bearerToken: bearerToken
+        )
+    }
+
+    private func verifyFaceOnServer(selfieJPEG: Data, bearerToken: String) async throws -> UserProfileResponse {
+        let file = MultipartFile(filename: "face-verify.jpg", mimeType: "image/jpeg", data: selfieJPEG)
+        return try await apiClient.postMultipart(
+            path: "auth/verify-face",
+            fields: [:],
+            fileField: "selfie",
+            file: file,
+            bearerToken: bearerToken
+        )
     }
 
     func uploadProfilePhoto(photoJPEG: Data) async throws -> UserProfile {
@@ -266,7 +331,7 @@ final class MeetingService: MeetingServiceProtocol {
         return response.data?.meetings ?? []
     }
 
-    func startMeeting(customerID: UUID, latitude: Double?, longitude: Double?) async throws -> MeetingDTO {
+    func startMeeting(customerID: UUID?, latitude: Double?, longitude: Double?) async throws -> MeetingDTO {
         let token = try await accessToken()
         let body = StartMeetingRequestBody(
             customerId: customerID,
@@ -288,13 +353,22 @@ final class MeetingService: MeetingServiceProtocol {
         meetingID: UUID,
         audioData: Data,
         filename: String,
-        mimeType: String
+        mimeType: String,
+        languageHint: String? = nil,
+        previousText: String? = nil
     ) async throws -> TranscribeAudioResponseDTO {
         let token = try await accessToken()
         let file = MultipartFile(filename: filename, mimeType: mimeType, data: audioData)
+        var fields: [String: String] = [:]
+        if let languageHint, !languageHint.isEmpty {
+            fields["language_hint"] = languageHint
+        }
+        if let previousText, !previousText.isEmpty {
+            fields["previous_text"] = String(previousText.suffix(220))
+        }
         let response: APIEnvelope<TranscribeAudioResponseDTO> = try await apiClient.postMultipart(
             path: "meetings/\(meetingID.uuidString.lowercased())/transcribe",
-            fields: [:],
+            fields: fields,
             fileField: "audio",
             file: file,
             bearerToken: token

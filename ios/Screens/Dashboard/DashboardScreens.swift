@@ -183,10 +183,18 @@ struct ExecutiveStartWorkView: View {
             await viewModel.syncPendingLocationsIfNeeded()
         }
         .fullScreenCover(isPresented: $showSelfieCamera) {
-            SelfieCameraView(image: $selfieImage)
+            SelfieCameraView(
+                image: $selfieImage,
+                captureHint: selfiePurpose == .startWork
+                    ? "Capture selfie to start work"
+                    : "Capture selfie to end work"
+            )
         }
         .onChange(of: selfieImage) { _, image in
             guard let image else { return }
+            // Close camera as soon as the selfie is taken.
+            showSelfieCamera = false
+            viewModel.beginProcessingCheckout(selfiePurpose == .endWork)
             Task {
                 switch selfiePurpose {
                 case .startWork:
@@ -220,6 +228,23 @@ struct ExecutiveStartWorkView: View {
         } message: {
             Text(cameraAlertMessage ?? "")
         }
+        .overlay {
+            if viewModel.isLoading {
+                ZStack {
+                    Color.black.opacity(0.35).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .tint(.white)
+                        Text(viewModel.processingMessage)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(24)
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                }
+            }
+        }
     }
 
     private var startWorkContent: some View {
@@ -250,11 +275,13 @@ struct ExecutiveStartWorkView: View {
                 }
 
                 VStack(spacing: 8) {
-                    attendanceRow(title: "Check-in", value: AttendanceFormatting.time(record.loginTime))
-                    attendanceRow(title: "Check-in location", value: record.loginPlace ?? "—")
-                    attendanceRow(title: "Check-out", value: AttendanceFormatting.time(record.logoutTime))
-                    attendanceRow(title: "Check-out location", value: record.logoutPlace ?? "—")
-                    attendanceRow(title: "Working hours", value: AttendanceFormatting.duration(record.totalWorkingSeconds))
+                    AttendanceDateTimeHeader()
+                    AttendanceDateTimeRow(
+                        date: Date(),
+                        startTime: record.loginTime,
+                        endTime: record.logoutTime,
+                        totalSeconds: record.totalWorkingSeconds
+                    )
                 }
 
                 actionButton(for: status)
@@ -286,6 +313,7 @@ struct ExecutiveStartWorkView: View {
 
     private func openSelfieCamera(for purpose: SelfiePurpose) async {
         selfiePurpose = purpose
+        viewModel.prefetchLocation()
 
         #if targetEnvironment(simulator)
         cameraAlertMessage = "Camera needs a physical iPhone. Connect your iPhone and run the app on the device."
@@ -310,14 +338,6 @@ struct ExecutiveStartWorkView: View {
         }
     }
 
-    private func attendanceRow(title: String, value: String) -> some View {
-        HStack {
-            Text(title).font(.subheadline.weight(.semibold))
-            Spacer()
-            Text(value).font(.subheadline).foregroundStyle(.secondary)
-                .multilineTextAlignment(.trailing)
-        }
-    }
 }
 
 // MARK: - My Attendance
@@ -329,18 +349,6 @@ struct ExecutiveMyAttendanceView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                todayAttendanceCard
-
-                Picker("Records", selection: $viewModel.recordLimit) {
-                    ForEach(MyAttendanceViewModel.RecordLimit.allCases) { limit in
-                        Text(limit.label).tag(limit)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: viewModel.recordLimit) { _, _ in
-                    Task { await viewModel.load(using: container.attendanceService) }
-                }
-
                 Picker("Date range", selection: $viewModel.datePreset) {
                     ForEach(MyAttendanceViewModel.DateRangePreset.allCases) { preset in
                         Text(preset.rawValue).tag(preset)
@@ -360,6 +368,10 @@ struct ExecutiveMyAttendanceView: View {
                     .font(.subheadline.weight(.semibold))
                 }
 
+                Text(viewModel.sectionTitle)
+                    .font(.headline)
+                    .foregroundStyle(AppTheme.primary)
+
                 if viewModel.isLoading {
                     ProgressView("Loading attendance...")
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -368,14 +380,21 @@ struct ExecutiveMyAttendanceView: View {
                     Text(error)
                         .font(.footnote)
                         .foregroundStyle(.red)
-                } else if viewModel.records.isEmpty {
-                    Text("No earlier attendance records for this period.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
                 } else {
-                    VStack(spacing: 10) {
-                        ForEach(viewModel.records) { item in
-                            attendanceHistoryRow(item)
+                    RoundedCard {
+                        VStack(spacing: 8) {
+                            AttendanceDateTimeHeader()
+                            ForEach(viewModel.monthDisplayRows) { row in
+                                AttendanceDateTimeRow(
+                                    date: row.date,
+                                    startTime: row.startTime,
+                                    endTime: row.endTime,
+                                    totalSeconds: row.totalSeconds
+                                )
+                                if row.id != viewModel.monthDisplayRows.last?.id {
+                                    Divider()
+                                }
+                            }
                         }
                     }
                 }
@@ -386,97 +405,6 @@ struct ExecutiveMyAttendanceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { Task { await viewModel.load(using: container.attendanceService) } }
         .refreshable { await viewModel.load(using: container.attendanceService) }
-    }
-
-    private var todayAttendanceCard: some View {
-        let record = viewModel.todayRecord ?? AttendanceRecord(
-            status: .notCheckedIn,
-            selfieURL: nil,
-            loginTime: nil,
-            loginPlace: nil,
-            logoutTime: nil,
-            logoutPlace: nil,
-            totalWorkingSeconds: nil
-        )
-        let (statusLabel, statusColor): (String, Color) = {
-            switch record.status {
-            case .notCheckedIn: return ("Not checked in", .orange)
-            case .checkedIn: return ("In Progress", .blue)
-            case .completed: return ("Completed", .green)
-            }
-        }()
-
-        return RoundedCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Today")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(AppTheme.primary)
-                        Text(AttendanceFormatting.day(Date()))
-                            .font(.headline)
-                    }
-                    Spacer()
-                    Text(statusLabel)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(statusColor)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(statusColor.opacity(0.12))
-                        .clipShape(Capsule())
-                }
-
-                attendanceRow(title: "Check-in time", value: AttendanceFormatting.time(record.loginTime))
-                attendanceRow(title: "Check-in location", value: record.loginPlace ?? "—")
-                attendanceRow(title: "Check-out time", value: AttendanceFormatting.time(record.logoutTime))
-                attendanceRow(title: "Check-out location", value: record.logoutPlace ?? "—")
-                attendanceRow(title: "Working hours", value: AttendanceFormatting.duration(record.totalWorkingSeconds))
-            }
-        }
-    }
-
-    private func attendanceHistoryRow(_ item: AttendanceHistoryItem) -> some View {
-        let statusColor: Color = {
-            switch item.status {
-            case .present: return .green
-            case .halfDay: return .orange
-            case .checkedIn: return .blue
-            case .absent: return .red
-            case .leave, .holiday: return .purple
-            }
-        }()
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(AttendanceFormatting.day(item.date))
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(item.status.label)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(statusColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(statusColor.opacity(0.12))
-                    .clipShape(Capsule())
-            }
-            attendanceRow(title: "Check-in time", value: AttendanceFormatting.time(item.checkinTime))
-            attendanceRow(title: "Check-in location", value: item.checkinPlace ?? "—")
-            attendanceRow(title: "Check-out time", value: AttendanceFormatting.time(item.checkoutTime))
-            attendanceRow(title: "Check-out location", value: item.checkoutPlace ?? "—")
-            attendanceRow(title: "Working hours", value: AttendanceFormatting.duration(item.totalWorkingSeconds))
-        }
-        .padding(12)
-        .background(Color(.tertiarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func attendanceRow(title: String, value: String) -> some View {
-        HStack {
-            Text(title).font(.subheadline.weight(.semibold))
-            Spacer()
-            Text(value).font(.subheadline).foregroundStyle(.secondary)
-                .multilineTextAlignment(.trailing)
-        }
     }
 }
 
@@ -492,8 +420,10 @@ struct ExecutiveMeetingsView: View {
 
 private struct ExecutiveMeetingsContent: View {
     @StateObject private var viewModel: ExecutiveMeetingsViewModel
+    private let meetingService: MeetingServiceProtocol
 
     init(meetingService: MeetingServiceProtocol) {
+        self.meetingService = meetingService
         _viewModel = StateObject(wrappedValue: ExecutiveMeetingsViewModel(meetingService: meetingService))
     }
 
@@ -512,7 +442,7 @@ private struct ExecutiveMeetingsContent: View {
                 }
 
                 NavigationLink {
-                    CustomerListView()
+                    MeetingSessionView(meetingService: meetingService)
                 } label: {
                     HStack {
                         Label("Start Meeting", systemImage: "mic.circle.fill")
@@ -527,7 +457,7 @@ private struct ExecutiveMeetingsContent: View {
                 }
                 .buttonStyle(.plain)
 
-                Text("Add a new customer with + then start the meeting to record and send notes to your manager.")
+                Text("Tap Start Meeting to record voice, capture a timestamp, and send the transcript to your manager.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
@@ -732,12 +662,64 @@ private struct ExecutiveModulePlaceholder: View {
 
 // MARK: - Formatting helpers
 
+private struct AttendanceDateTimeHeader: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Date")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("Start")
+                .frame(width: 52, alignment: .trailing)
+            Text("End")
+                .frame(width: 52, alignment: .trailing)
+            Text("Total")
+                .frame(width: 56, alignment: .trailing)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.secondary)
+    }
+}
+
+private struct AttendanceDateTimeRow: View {
+    let date: Date
+    let startTime: Date?
+    let endTime: Date?
+    let totalSeconds: Int?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(AttendanceFormatting.compactDay(date))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(AttendanceFormatting.timeOrDash(startTime))
+                .frame(width: 52, alignment: .trailing)
+            Text(AttendanceFormatting.timeOrDash(endTime))
+                .frame(width: 52, alignment: .trailing)
+            Text(AttendanceFormatting.durationOrDash(totalSeconds))
+                .frame(width: 56, alignment: .trailing)
+        }
+        .font(.subheadline)
+    }
+}
+
 private enum AttendanceFormatting {
+    static func timeOrDash(_ date: Date?) -> String {
+        guard let date else { return "-" }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
     static func time(_ date: Date?) -> String {
-        guard let date else { return "--" }
+        guard let date else { return "-" }
         let formatter = DateFormatter()
         formatter.dateStyle = .none
         formatter.timeStyle = .medium
+        return formatter.string(from: date)
+    }
+
+    static func compactDay(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "d MMM"
         return formatter.string(from: date)
     }
 
@@ -748,8 +730,13 @@ private enum AttendanceFormatting {
         return formatter.string(from: date)
     }
 
+    static func durationOrDash(_ seconds: Int?) -> String {
+        guard let seconds else { return "-" }
+        return duration(seconds)
+    }
+
     static func duration(_ seconds: Int?) -> String {
-        guard let seconds else { return "--" }
+        guard let seconds else { return "-" }
         let h = seconds / 3600
         let m = (seconds % 3600) / 60
         let s = seconds % 60

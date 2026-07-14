@@ -34,8 +34,11 @@ final class SpeechRecognitionService: ObservableObject {
     private var segments: [String] = []
     private var pendingTasks: [Task<Void, Never>] = []
     private var activeTranscriptionCount = 0
+    private var languageHint: String?
+    /// Longer chunks give Whisper more context for Hindi/English.
+    private let firstChunkDelay: TimeInterval = 5
     private let chunkDuration: TimeInterval = 8
-    private let minimumChunkBytes = 1024
+    private let minimumChunkBytes = 4_096
 
     init(meetingService: MeetingServiceProtocol) {
         self.meetingService = meetingService
@@ -50,7 +53,12 @@ final class SpeechRecognitionService: ObservableObject {
         segments = []
         liveTranscript = ""
         detectedLanguage = "Unknown"
+        languageHint = nil
         lastErrorMessage = nil
+    }
+
+    func reportIssue(_ message: String) {
+        lastErrorMessage = message
     }
 
     func startStreaming(meetingID: UUID) throws {
@@ -59,21 +67,25 @@ final class SpeechRecognitionService: ObservableObject {
         resetTranscript()
 
         let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
         try session.setCategory(
             .playAndRecord,
             mode: .spokenAudio,
-            options: [.defaultToSpeaker, .allowBluetooth, .duckOthers]
+            options: [.defaultToSpeaker, .allowBluetooth]
         )
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
+        try session.setActive(true)
 
         try startNewChunkRecorder()
         isRecording = true
 
-        chunkTimer = Timer.scheduledTimer(withTimeInterval: chunkDuration, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: firstChunkDelay, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
                 await self?.rotateChunk()
+                self?.scheduleRepeatingChunks()
             }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        chunkTimer = timer
     }
 
     func finalizeTranscript() async -> String {
@@ -116,19 +128,35 @@ final class SpeechRecognitionService: ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
+    private func scheduleRepeatingChunks() {
+        guard isRecording else { return }
+        chunkTimer?.invalidate()
+        let timer = Timer(timeInterval: chunkDuration, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.rotateChunk()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        chunkTimer = timer
+    }
+
     private func startNewChunkRecorder() throws {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("meeting-chunk-\(UUID().uuidString).m4a")
+            .appendingPathComponent("meeting-chunk-\(UUID().uuidString).wav")
         chunkURL = url
 
+        // Linear PCM WAV — best quality for Whisper (no AAC compression loss).
         let settings: [String: Any] = [
-            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+            AVFormatIDKey: Int(kAudioFormatLinearPCM),
             AVSampleRateKey: 16_000,
             AVNumberOfChannelsKey: 1,
-            AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
         ]
 
         recorder = try AVAudioRecorder(url: url, settings: settings)
+        recorder?.isMeteringEnabled = true
         guard recorder?.prepareToRecord() == true, recorder?.record() == true else {
             throw SpeechRecognitionError.audioEngineFailure
         }
@@ -165,8 +193,10 @@ final class SpeechRecognitionService: ObservableObject {
                 let result = try await self.meetingService.transcribeMeetingAudio(
                     meetingID: meetingID,
                     audioData: data,
-                    filename: "chunk.m4a",
-                    mimeType: "audio/m4a"
+                    filename: "chunk.wav",
+                    mimeType: "audio/wav",
+                    languageHint: self.languageHint,
+                    previousText: self.combinedTranscript()
                 )
                 let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { return }
@@ -175,10 +205,14 @@ final class SpeechRecognitionService: ObservableObject {
                     self.refreshLiveTranscript()
                 }
                 if let language = result.language, !language.isEmpty {
+                    self.languageHint = language.lowercased()
                     self.detectedLanguage = language.uppercased()
                 }
             } catch let error as APIClientError {
-                self.lastErrorMessage = error.userMessage ?? "Whisper transcription failed."
+                if case .httpError(let statusCode, _) = error, statusCode == 400 {
+                    return
+                }
+                self.lastErrorMessage = error.userMessage ?? "Speech transcription failed."
             } catch {
                 self.lastErrorMessage = error.localizedDescription
             }

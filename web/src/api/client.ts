@@ -7,6 +7,7 @@ import type {
   ManagerTeam,
   MeetingTranscript,
   MeetingInsights,
+  TokenPair,
   UpdateUserPayload,
   UserProfile,
   UserTrack,
@@ -50,15 +51,54 @@ export function formatLoginError(err: unknown): string {
 async function parseError(response: Response): Promise<string> {
   try {
     const body = await response.json();
-    if (body?.error?.message) return body.error.message;
-    if (body?.detail) return typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+    if (body?.error?.message) {
+      const field = typeof body.error.field === "string" ? body.error.field : "";
+      if (field.includes("employee_id")) {
+        return "Employee ID must be at least 3 characters.";
+      }
+      if (field.includes("password")) {
+        return "Password must be at least 8 characters.";
+      }
+      if (field.includes("email")) {
+        return "Enter a valid email address.";
+      }
+      return body.error.message;
+    }
+    if (typeof body?.message === "string" && body.success === false) {
+      return body.message;
+    }
+    if (body?.detail) {
+      if (typeof body.detail === "string") return body.detail;
+      if (Array.isArray(body.detail)) {
+        const first = body.detail[0];
+        if (first && typeof first === "object" && "msg" in first) {
+          return String(first.msg);
+        }
+      }
+      return JSON.stringify(body.detail);
+    }
     return response.statusText;
   } catch {
-    return response.statusText;
+    return response.statusText || "Request failed";
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}, token?: string | null): Promise<T> {
+type AccessTokenRefresh = () => Promise<string | null>;
+
+let accessTokenRefresh: AccessTokenRefresh | null = null;
+let refreshInFlight: Promise<string | null> | null = null;
+
+/** AuthProvider registers this so expired access tokens can be refreshed once. */
+export function registerAccessTokenRefresh(handler: AccessTokenRefresh | null) {
+  accessTokenRefresh = handler;
+}
+
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  token?: string | null,
+  allowRefresh = true,
+): Promise<T> {
   const headers = new Headers(init.headers);
   if (!headers.has("Content-Type") && init.body) {
     headers.set("Content-Type", "application/json");
@@ -69,6 +109,24 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string |
 
   const response = await fetch(`${API_V1}${path}`, { ...init, headers });
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      allowRefresh &&
+      token &&
+      accessTokenRefresh &&
+      path !== "/auth/refresh" &&
+      path !== "/auth/login"
+    ) {
+      if (!refreshInFlight) {
+        refreshInFlight = accessTokenRefresh().finally(() => {
+          refreshInFlight = null;
+        });
+      }
+      const nextToken = await refreshInFlight;
+      if (nextToken) {
+        return request<T>(path, init, nextToken, false);
+      }
+    }
     throw new ApiError(await parseError(response), response.status);
   }
   if (response.status === 204) {
@@ -83,6 +141,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ email, password }),
     }),
+
+  refresh: (refreshToken: string) =>
+    request<TokenPair>(
+      "/auth/refresh",
+      {
+        method: "POST",
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      },
+      null,
+      false,
+    ),
 
   me: (token: string) => request<UserProfile>("/auth/me", {}, token),
 
@@ -150,6 +219,27 @@ export const api = {
       token,
     ),
 
+  clearDailyLogin: (token: string, userId: string, onDate: string) =>
+    request<ApiListResponse<Executive>>(
+      `/manager/users/${userId}/clear-daily-login?on_date=${encodeURIComponent(onDate)}`,
+      { method: "POST" },
+      token,
+    ),
+
+  clearDailyLogout: (token: string, userId: string, onDate: string) =>
+    request<ApiListResponse<Executive>>(
+      `/manager/users/${userId}/clear-daily-logout?on_date=${encodeURIComponent(onDate)}`,
+      { method: "POST" },
+      token,
+    ),
+
+  clearDailySession: (token: string, userId: string, onDate: string) =>
+    request<ApiListResponse<Executive>>(
+      `/manager/users/${userId}/clear-daily-session?on_date=${encodeURIComponent(onDate)}`,
+      { method: "POST" },
+      token,
+    ),
+
   listExecutiveMeetings: (token: string, userId: string, onDate?: string) => {
     const query = onDate ? `?on_date=${encodeURIComponent(onDate)}` : "";
     return request<ApiListResponse<ExecutiveMeetingList>>(
@@ -161,6 +251,9 @@ export const api = {
 
   getMeetingTranscript: (token: string, meetingId: string) =>
     request<ApiListResponse<MeetingTranscript>>(`/manager/meetings/${meetingId}/transcript`, {}, token),
+
+  deleteMeeting: (token: string, meetingId: string) =>
+    request<{ message: string }>(`/manager/meetings/${meetingId}`, { method: "DELETE" }, token),
 
   getMeetingInsights: (token: string, meetingId: string) =>
     request<ApiListResponse<MeetingInsights>>(`/manager/meetings/${meetingId}/insights`, {}, token),

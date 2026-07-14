@@ -9,13 +9,13 @@ from pydantic import BaseModel, Field
 
 
 class StartMeetingRequest(BaseModel):
-    customer_id: UUID
+    customer_id: UUID | None = None
     latitude: float | None = None
     longitude: float | None = None
 
 
 class CompleteMeetingRequest(BaseModel):
-    transcript_text: str = Field(min_length=1)
+    transcript_text: str = ""
     language: str | None = None
 
 

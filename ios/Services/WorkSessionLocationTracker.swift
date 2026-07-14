@@ -47,10 +47,13 @@ final class WorkSessionLocationTracker: ObservableObject {
         delegateBridge.onLocation = { [weak self] location in
             Task { @MainActor [weak self] in
                 guard let self, self.isTracking else { return }
+                self.lastKnownLocation = location
                 self.onLocation?(location)
             }
         }
     }
+
+    private(set) var lastKnownLocation: CLLocation?
 
     func start(onLocation: @escaping (CLLocation) -> Void) {
         guard !isTracking else { return }
@@ -80,5 +83,11 @@ final class WorkSessionLocationTracker: ObservableObject {
         timer = nil
         manager.stopUpdatingLocation()
         onLocation = nil
+    }
+
+    func consumeLastKnownLocation(maxAge seconds: TimeInterval = 900) -> CLLocation? {
+        guard let lastKnownLocation else { return nil }
+        guard abs(lastKnownLocation.timestamp.timeIntervalSinceNow) <= seconds else { return nil }
+        return lastKnownLocation
     }
 }

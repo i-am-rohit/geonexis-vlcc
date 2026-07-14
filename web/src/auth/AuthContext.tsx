@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api } from "../api/client";
+import { api, registerAccessTokenRefresh } from "../api/client";
 import type { UserProfile } from "../types";
 
 interface AuthState {
@@ -47,20 +47,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    api
-      .me(storedAccess)
-      .then((profile) => {
+    const restore = async () => {
+      try {
+        let token = storedAccess;
+        let profile = await api.me(token).catch(async (err) => {
+          if (storedRefresh && err instanceof Error) {
+            const pair = await api.refresh(storedRefresh);
+            token = pair.access_token;
+            localStorage.setItem(ACCESS_KEY, pair.access_token);
+            localStorage.setItem(REFRESH_KEY, pair.refresh_token);
+            setAccessToken(pair.access_token);
+            setRefreshToken(pair.refresh_token);
+            return api.me(token);
+          }
+          throw err;
+        });
         if (profile.role !== "manager" && profile.role !== "super_admin") {
           clearSession();
           return;
         }
         setUser(profile);
-        setAccessToken(storedAccess);
-        setRefreshToken(storedRefresh);
-      })
-      .catch(() => clearSession())
-      .finally(() => setLoading(false));
+        setAccessToken(token);
+        setRefreshToken(localStorage.getItem(REFRESH_KEY));
+      } catch {
+        clearSession();
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    void restore();
   }, [clearSession]);
+
+  useEffect(() => {
+    registerAccessTokenRefresh(async () => {
+      const storedRefresh = localStorage.getItem(REFRESH_KEY) ?? refreshToken;
+      if (!storedRefresh) {
+        clearSession();
+        return null;
+      }
+      try {
+        const pair = await api.refresh(storedRefresh);
+        localStorage.setItem(ACCESS_KEY, pair.access_token);
+        localStorage.setItem(REFRESH_KEY, pair.refresh_token);
+        setAccessToken(pair.access_token);
+        setRefreshToken(pair.refresh_token);
+        return pair.access_token;
+      } catch {
+        clearSession();
+        return null;
+      }
+    });
+    return () => registerAccessTokenRefresh(null);
+  }, [refreshToken, clearSession]);
 
   const login = useCallback(async (email: string, password: string) => {
     const response = await api.login(email, password);

@@ -53,8 +53,17 @@ final class APIClient: APIClientProtocol {
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    init(session: URLSession = .shared) {
-        self.session = session
+    init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.default
+            config.timeoutIntervalForRequest = 60
+            config.timeoutIntervalForResource = 120
+            // Local dev backend is LAN-only; waiting for "internet" can block requests.
+            config.waitsForConnectivity = false
+            self.session = URLSession(configuration: config)
+        }
         self.encoder = JSONEncoder()
         self.decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -64,6 +73,19 @@ final class APIClient: APIClientProtocol {
     private func apiV1Base() async throws -> URL {
         let base = try await BackendDiscovery.shared.baseURL()
         return base.appendingPathComponent("api").appendingPathComponent("v1")
+    }
+
+    /// Builds API URLs without percent-encoding `?` in query strings.
+    /// `URL.appending(path:)` treats `?` as a path character and breaks `meetings?limit=20`.
+    private func makeURL(base: URL, path: String) -> URL {
+        let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let raw = base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            + "/"
+            + trimmed
+        guard let url = URL(string: raw) else {
+            return base.appendingPathComponent(trimmed)
+        }
+        return url
     }
 
     func request<T: Decodable>(_ endpoint: URLRequest) async throws -> T {
@@ -83,7 +105,7 @@ final class APIClient: APIClientProtocol {
         try await performWithRetry(
             baseResolver: { try await self.apiV1Base() },
             requestBuilder: { base in
-            var request = URLRequest(url: base.appending(path: path))
+            var request = URLRequest(url: self.makeURL(base: base, path: path))
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             if let bearerToken {
@@ -99,7 +121,7 @@ final class APIClient: APIClientProtocol {
         try await performWithRetry(
             baseResolver: { try await self.apiV1Base() },
             requestBuilder: { base in
-            var request = URLRequest(url: base.appending(path: path))
+            var request = URLRequest(url: self.makeURL(base: base, path: path))
             request.httpMethod = "GET"
             if let bearerToken {
                 request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
@@ -117,7 +139,7 @@ final class APIClient: APIClientProtocol {
         try await performWithRetry(
             baseResolver: { try await self.apiV1Base() },
             requestBuilder: { base in
-            var request = URLRequest(url: base.appending(path: path))
+            var request = URLRequest(url: self.makeURL(base: base, path: path))
             request.httpMethod = "PATCH"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             if let bearerToken {
@@ -133,7 +155,7 @@ final class APIClient: APIClientProtocol {
         try await performWithRetry(
             baseResolver: { try await self.apiV1Base() },
             requestBuilder: { base in
-            var request = URLRequest(url: base.appending(path: path))
+            var request = URLRequest(url: self.makeURL(base: base, path: path))
             request.httpMethod = "DELETE"
             if let bearerToken {
                 request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
@@ -154,20 +176,22 @@ final class APIClient: APIClientProtocol {
             baseResolver: { try await self.apiV1Base() },
             requestBuilder: { base in
             let boundary = "Boundary-\(UUID().uuidString)"
-            var request = URLRequest(url: base.appending(path: path))
+            var request = URLRequest(url: self.makeURL(base: base, path: path))
             request.httpMethod = "POST"
             request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
             if let bearerToken {
                 request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
             }
-            request.httpBody = self.multipartBody(
+            request.timeoutInterval = 90
+            let body = self.multipartBody(
                 boundary: boundary,
                 fields: fields,
                 fileField: fileField,
                 file: file
             )
-            return try await self.performData(for: request)
-            }
+            return try await self.performUpload(for: request, body: body)
+            },
+            maxAttempts: 4
         )
     }
 
@@ -189,57 +213,102 @@ final class APIClient: APIClientProtocol {
 
     private func performWithRetry<Response: Decodable>(
         baseResolver: () async throws -> URL,
-        requestBuilder: (URL) async throws -> Data
+        requestBuilder: (URL) async throws -> Data,
+        maxAttempts: Int = 2
     ) async throws -> Response {
-        do {
-            let base = try await baseResolver()
-            let data = try await requestBuilder(base)
-            return try decoder.decode(Response.self, from: data)
-        } catch let error as APIClientError {
-            if case .transport = error {
+        var lastTransportError: APIClientError?
+
+        for attempt in 0 ..< maxAttempts {
+            if attempt > 0 {
+                let delayNs = UInt64(500_000_000 * attempt)
+                try await Task.sleep(nanoseconds: delayNs)
                 await BackendDiscovery.shared.invalidateCache()
-                let base = try await baseResolver()
-                let data = try await requestBuilder(base)
-                return try decoder.decode(Response.self, from: data)
             }
-            throw error
-        } catch let error as DecodingError {
-            throw APIClientError.decodingFailed(error.localizedDescription)
-        } catch let error as BackendDiscoveryError {
-            throw APIClientError.backendUnavailable(error.localizedDescription)
-        } catch {
-            await BackendDiscovery.shared.invalidateCache()
+
             do {
                 let base = try await baseResolver()
                 let data = try await requestBuilder(base)
                 return try decoder.decode(Response.self, from: data)
-            } catch let retryError as DecodingError {
-                throw APIClientError.decodingFailed(retryError.localizedDescription)
-            } catch let retryError as BackendDiscoveryError {
-                throw APIClientError.backendUnavailable(retryError.localizedDescription)
-            } catch let retryError as APIClientError {
-                throw retryError
+            } catch let error as APIClientError {
+                switch error {
+                case .transport:
+                    lastTransportError = error
+                    if attempt < maxAttempts - 1 {
+                        continue
+                    }
+                    throw error
+                default:
+                    throw error
+                }
+            } catch let error as DecodingError {
+                throw APIClientError.decodingFailed(error.localizedDescription)
+            } catch let error as BackendDiscoveryError {
+                throw APIClientError.backendUnavailable(error.localizedDescription)
             } catch {
-                throw APIClientError.transport(error.localizedDescription)
+                let transportError = APIClientError.transport(Self.transportMessage(for: error))
+                lastTransportError = transportError
+                if Self.isRetryableTransportError(error), attempt < maxAttempts - 1 {
+                    continue
+                }
+                throw transportError
             }
         }
+
+        throw lastTransportError ?? APIClientError.transport("Request failed.")
     }
 
     private func performData(for request: URLRequest) async throws -> Data {
-        let (data, response): (Data, URLResponse)
+        try await validateResponse {
+            try await session.data(for: request)
+        }
+    }
+
+    private func performUpload(for request: URLRequest, body: Data) async throws -> Data {
+        try await validateResponse {
+            try await session.upload(for: request, from: body)
+        }
+    }
+
+    private func validateResponse(
+        data: () async throws -> (Data, URLResponse)
+    ) async throws -> Data {
+        let (payload, response): (Data, URLResponse)
         do {
-            (data, response) = try await session.data(for: request)
+            (payload, response) = try await data()
         } catch {
-            throw APIClientError.transport(error.localizedDescription)
+            throw APIClientError.transport(Self.transportMessage(for: error))
         }
 
         guard let http = response as? HTTPURLResponse else {
             throw APIClientError.transport("Invalid server response.")
         }
         guard (200 ... 299).contains(http.statusCode) else {
-            throw APIClientError.httpError(statusCode: http.statusCode, message: Self.parseErrorMessage(from: data))
+            throw APIClientError.httpError(statusCode: http.statusCode, message: Self.parseErrorMessage(from: payload))
         }
-        return data
+        return payload
+    }
+
+    private static func isRetryableTransportError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        guard nsError.domain == NSURLErrorDomain else { return false }
+        return [-1005, -1001, -1009, -1004, -1020].contains(nsError.code)
+    }
+
+    private static func transportMessage(for error: Error) -> String {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            switch nsError.code {
+            case -1005:
+                return "Connection lost while uploading. Stay on the same Wi‑Fi and try again."
+            case -1009:
+                return "Cannot reach the backend. Use the same Wi‑Fi as your Mac, allow Local Network for Geonexis in Settings, and ensure the backend is running."
+            case -1001:
+                return "Request timed out. Connect iPhone to the same Wi‑Fi/hotspot as your Mac (\(APIEndpoints.lanHost)), rebuild the app after IP changes, and ensure the backend is running."
+            default:
+                break
+            }
+        }
+        return error.localizedDescription
     }
 
     private static func parseErrorMessage(from data: Data) -> String? {

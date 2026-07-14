@@ -1,10 +1,11 @@
 import Foundation
 
 enum DiscoveryConfig {
-    static let browseTimeout: TimeInterval = 3
+    static let browseTimeout: TimeInterval = 4
     static let resolveTimeout: TimeInterval = 2
-    static let healthTimeout: TimeInterval = 1.5
-    static let lanProbeTimeout: TimeInterval = 1.2
+    static let healthTimeout: TimeInterval = 3
+    static let lanProbeTimeout: TimeInterval = 3
+    static let staleHostTimeout: TimeInterval = 1
     static let cacheMaxAge: TimeInterval = 600
     static let cacheKey = "geonexis.apiBaseURL"
     static let cacheUpdatedAtKey = "geonexis.apiBaseURL.updatedAt"
@@ -18,9 +19,9 @@ enum BackendDiscoveryError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notFound:
-            return "Could not find the Geonexis backend on your local network."
+            return "Could not find the Geonexis backend. Use the same Wi‑Fi/hotspot as your Mac (\(APIEndpoints.lanHost)) and ensure the backend is running."
         case .timeout:
-            return "Timed out searching for the backend."
+            return "Timed out searching for the backend. Check Wi‑Fi/hotspot and try again."
         }
     }
 }
@@ -45,16 +46,13 @@ actor BackendDiscovery {
         #if targetEnvironment(simulator)
         return Self.simulatorURL
         #else
-        if !forceRefresh, let fast = fastCachedURL() {
-            return fast
+        if forceRefresh {
+            clearStoredCache()
+        } else if let cached = await validatedCachedURL() {
+            return cached
+        } else {
+            clearStoredCache()
         }
-
-        if !forceRefresh, let stored = storedURL() {
-            remember(stored)
-            return stored
-        }
-
-        clearStoredCache()
 
         if let task = inFlight {
             return try await task.value
@@ -89,23 +87,45 @@ actor BackendDiscovery {
         UserDefaults.standard.string(forKey: DiscoveryConfig.manualHostKey)
     }
 
-    private func fastCachedURL() -> URL? {
-        if let cachedBaseURL {
-            return cachedBaseURL
+    /// Returns a cached URL only after a live `/health` check (avoids stale hotspot IPs).
+    private func validatedCachedURL() async -> URL? {
+        for candidate in [cachedBaseURL, storedURL()].compactMap({ $0 }) {
+            guard shouldProbeHost(candidate.host) else {
+                clearStoredCache()
+                continue
+            }
+            let timeout = probeTimeout(for: candidate.host)
+            if await Self.healthOK(candidate, timeout: timeout) {
+                remember(candidate)
+                return candidate
+            }
+            clearStoredCache()
         }
-        guard let stored = storedURL(), cacheIsFresh else { return nil }
-        cachedBaseURL = stored
-        return stored
+        return nil
+    }
+
+    /// Skip cached IPs from a previous Wi‑Fi/hotspot without waiting on a dead host.
+    private func shouldProbeHost(_ host: String?) -> Bool {
+        guard let host, !host.isEmpty else { return false }
+        if let manual = manualHost, !manual.isEmpty {
+            return host == manual
+        }
+        if host == APIEndpoints.lanHost {
+            return true
+        }
+        return APIEndpoints.fallbackHosts.contains(host)
+    }
+
+    private func probeTimeout(for host: String?) -> TimeInterval {
+        guard let host else { return DiscoveryConfig.healthTimeout }
+        if host == APIEndpoints.lanHost {
+            return DiscoveryConfig.healthTimeout
+        }
+        return DiscoveryConfig.staleHostTimeout
     }
 
     private func storedURL() -> URL? {
         UserDefaults.standard.string(forKey: DiscoveryConfig.cacheKey).flatMap(URL.init(string:))
-    }
-
-    private var cacheIsFresh: Bool {
-        let updatedAt = UserDefaults.standard.double(forKey: DiscoveryConfig.cacheUpdatedAtKey)
-        guard updatedAt > 0 else { return false }
-        return Date().timeIntervalSince1970 - updatedAt < DiscoveryConfig.cacheMaxAge
     }
 
     private func remember(_ url: URL) {
@@ -143,13 +163,25 @@ actor BackendDiscovery {
             return url
         }
 
+        let primary = APIEndpoints.lanHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !primary.isEmpty,
+           let primaryURL = URL(string: "http://\(primary):\(APIEndpoints.defaultPort)"),
+           await Self.healthOK(primaryURL, timeout: DiscoveryConfig.lanProbeTimeout) {
+            return primaryURL
+        }
+
+        let secondaryHosts = APIEndpoints.discoveryHosts.filter { $0 != primary }
+
         return try await withThrowingTaskGroup(of: URL?.self) { group in
-            for host in APIEndpoints.discoveryHosts {
+            for host in secondaryHosts {
                 group.addTask {
                     guard let url = URL(string: "http://\(host):\(APIEndpoints.defaultPort)") else {
                         return nil
                     }
-                    return await Self.healthOK(url, timeout: DiscoveryConfig.lanProbeTimeout) ? url : nil
+                    let timeout = host == primary
+                        ? DiscoveryConfig.lanProbeTimeout
+                        : DiscoveryConfig.staleHostTimeout
+                    return await Self.healthOK(url, timeout: timeout) ? url : nil
                 }
             }
 

@@ -514,6 +514,12 @@ label > span {
   color: #fecaca;
 }
 
+.alert-success {
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.28);
+  color: #bbf7d0;
+}
+
 .dashboard {
   min-height: 100vh;
   overflow-x: hidden;
@@ -1435,6 +1441,34 @@ label > span {
   font-weight: 600;
 }
 
+.track-stat--action {
+  justify-content: flex-start;
+}
+
+.track-stat__value-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.reset-session-btn {
+  padding: 0.38rem 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #b45309;
+  border: 1px solid rgba(180, 83, 9, 0.35);
+}
+
+.reset-session-btn:hover:not(:disabled) {
+  background: rgba(251, 191, 36, 0.12);
+}
+
+.reset-session-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .inline-close-btn {
   margin-top: 0.15rem;
   padding: 0;
@@ -2007,6 +2041,17 @@ label > span {
 .checkin-item {
   flex-direction: column;
   gap: 0.55rem;
+}
+
+.checkin-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  width: 100%;
+}
+
+.checkin-item-actions .ghost {
+  flex: 1 1 auto;
 }
 
 .checkin-item > div {

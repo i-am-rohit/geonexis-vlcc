@@ -160,6 +160,16 @@ async def get_meeting_transcript(
     return CommonResponse(message="Transcript loaded", data=transcript)
 
 
+@router.delete("/meetings/{meeting_id}", response_model=MessageResponse)
+async def delete_meeting(
+    meeting_id: UUID,
+    actor: User = Depends(RequireManagerOrSuperAdmin),
+    meeting_service: MeetingService = Depends(get_meeting_service),
+) -> MessageResponse:
+    meeting_service.delete_meeting_for_manager(actor, meeting_id)
+    return MessageResponse(message="Meeting transcript deleted")
+
+
 @router.get("/meetings/{meeting_id}/insights", response_model=CommonResponse[MeetingInsightsResponse])
 async def get_meeting_insights(
     meeting_id: UUID,
@@ -204,6 +214,39 @@ async def close_checkin(
 ) -> CommonResponse[ExecutiveResponse]:
     user = manager_service.close_checkin(actor, user_id)
     return CommonResponse(message="Check-in closed", data=user)
+
+
+@router.post("/users/{user_id}/clear-daily-login", response_model=CommonResponse[ExecutiveResponse])
+async def clear_daily_login(
+    user_id: UUID,
+    on_date: date = Query(description="Calendar date to reset (must be today)"),
+    actor: User = Depends(RequireManagerOrSuperAdmin),
+    manager_service: ManagerService = Depends(get_manager_service),
+) -> CommonResponse[ExecutiveResponse]:
+    user = manager_service.clear_daily_login(actor, user_id, on_date=on_date)
+    return CommonResponse(message="Today's login reset", data=user)
+
+
+@router.post("/users/{user_id}/clear-daily-logout", response_model=CommonResponse[ExecutiveResponse])
+async def clear_daily_logout(
+    user_id: UUID,
+    on_date: date = Query(description="Calendar date to reset (must be today)"),
+    actor: User = Depends(RequireManagerOrSuperAdmin),
+    manager_service: ManagerService = Depends(get_manager_service),
+) -> CommonResponse[ExecutiveResponse]:
+    user = manager_service.clear_daily_logout(actor, user_id, on_date=on_date)
+    return CommonResponse(message="Today's logout reset", data=user)
+
+
+@router.post("/users/{user_id}/clear-daily-session", response_model=CommonResponse[ExecutiveResponse])
+async def clear_daily_session(
+    user_id: UUID,
+    on_date: date = Query(description="Calendar date to reset (must be today)"),
+    actor: User = Depends(RequireManagerOrSuperAdmin),
+    manager_service: ManagerService = Depends(get_manager_service),
+) -> CommonResponse[ExecutiveResponse]:
+    user = manager_service.clear_daily_session(actor, user_id, on_date=on_date)
+    return CommonResponse(message="Today's login/logout reset", data=user)
 
 
 @router.post("/users", response_model=CommonResponse[ExecutiveResponse], status_code=201)

@@ -5,7 +5,6 @@ struct AppCoordinatorView: View {
     @EnvironmentObject private var authSession: AuthSession
     @StateObject private var router = AppRouter()
     @State private var isBootstrapping = true
-    @State private var promptFaceLogin = false
 
     var body: some View {
         NavigationStack(path: $router.path) {
@@ -16,8 +15,7 @@ struct AppCoordinatorView: View {
         }
         .environmentObject(router)
         .task {
-            let restored = await container.authService.restoreSessionIfPossible()
-            promptFaceLogin = !restored
+            _ = await container.authService.restoreSessionIfPossible()
             isBootstrapping = false
         }
     }
@@ -36,10 +34,7 @@ struct AppCoordinatorView: View {
             }
         } else {
             LoginView(
-                viewModel: LoginViewModel(
-                    authService: container.authService,
-                    promptFaceLogin: promptFaceLogin
-                )
+                viewModel: LoginViewModel(authService: container.authService)
             )
         }
     }
@@ -49,7 +44,7 @@ struct AppCoordinatorView: View {
         switch route {
         case .login:
             LoginView(
-                viewModel: LoginViewModel(authService: container.authService, promptFaceLogin: false)
+                viewModel: LoginViewModel(authService: container.authService)
             )
         case .executiveHome:
             ExecutiveHomeView()
@@ -76,7 +71,7 @@ struct AppCoordinatorView: View {
         case .customerList:
             CustomerListView()
         case .meeting:
-            MeetingView()
+            MeetingSessionView(meetingService: container.meetingService)
         case .meetingHistory:
             MeetingHistoryView()
         case .profile:

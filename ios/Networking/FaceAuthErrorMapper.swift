@@ -9,7 +9,7 @@ enum FaceAuthErrorMapper {
         if lowered.contains("face authentication failed")
             || lowered.contains("does not match your registered face")
             || lowered.contains("does not match check-in selfie") {
-            return "Verification failed. Please try again."
+            return "Face does not match your registered profile photo. Please try again."
         }
         if lowered.contains("no face detected") {
             return "Verification failed. Use good lighting and look at the camera."

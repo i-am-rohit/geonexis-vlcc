@@ -71,11 +71,23 @@ class Settings(BaseSettings):
     # WebSocket placeholder
     ws_heartbeat_interval: int = 30
 
-    # OpenAI Whisper
+    # OpenAI Whisper (optional cloud transcription)
     openai_api_key: str = ""
     whisper_model: str = "whisper-1"
     whisper_timeout_seconds: float = 120.0
     whisper_max_upload_bytes: int = 25 * 1024 * 1024
+
+    # Local speech-to-text — faster-whisper (OpenAI Whisper weights, runs locally).
+    # "small" is the minimum recommended size for Hindi + English (Hinglish).
+    speech_provider: Literal["auto", "openai", "local"] = "local"
+    local_whisper_model: str = "small"
+    local_whisper_device: str = "cpu"
+    local_whisper_compute_type: str = "int8"
+    local_whisper_auto_language: bool = True
+    local_whisper_task: Literal["transcribe", "translate"] = "transcribe"
+    local_whisper_beam_size: int = 5
+    local_whisper_vad_filter: bool = False
+    local_whisper_initial_prompt: str = "Conversation in Hindi and English."
 
     # Ollama + Open WebUI (meeting transcript insights)
     ollama_base_url: str = "http://127.0.0.1:11434"

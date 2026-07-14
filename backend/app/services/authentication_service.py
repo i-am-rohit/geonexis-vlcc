@@ -151,6 +151,45 @@ class AuthenticationService:
         self.db.refresh(user)
         return user_to_profile_response(user, uploads_root=get_settings().uploads_path)
 
+    async def verify_face(
+        self,
+        user: User,
+        selfie: UploadFile,
+        *,
+        uploads_root: Path,
+        face_service: FaceRecognitionService,
+    ) -> UserProfileResponse:
+        if user.role != UserRole.EXECUTIVE.value:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only executives can verify a face")
+        if not user.is_active or user.is_deleted:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not active")
+        if not user.face_embedding_path:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Face registration required before verification",
+            )
+
+        content = await selfie.read()
+        if not content:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty selfie upload")
+
+        try:
+            reference_bytes = face_service.load_reference_bytes(uploads_root, user.face_embedding_path)
+            if not face_service.faces_match(reference_bytes, content):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Face Authentication Failed.",
+                )
+        except FaceRecognitionError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Registered photo missing. Contact support.",
+            ) from exc
+
+        return user_to_profile_response(user, uploads_root=uploads_root)
+
     async def enroll_face(
         self,
         user: User,
@@ -163,10 +202,10 @@ class AuthenticationService:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only executives can enroll a face")
         if not user.is_active or user.is_deleted:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not active")
-        if not user.phone:
+        if user.face_embedding_path:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Complete your profile details before photo setup.",
+                detail="Photo already registered for this employee ID.",
             )
 
         content = await selfie.read()
@@ -194,7 +233,7 @@ class AuthenticationService:
         if user.role == UserRole.EXECUTIVE.value:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Executives should update their photo from the mobile app",
+                detail="Executive login photo cannot be changed after first capture",
             )
         if not user.is_active or user.is_deleted:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not active")

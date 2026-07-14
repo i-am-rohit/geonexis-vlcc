@@ -109,16 +109,16 @@ export function UserAccountModal({
         await onUpdate?.(payload);
       } else {
         await onCreate?.({
-          employee_id: form.employee_id,
-          full_name: form.full_name,
-          email: form.email,
+          employee_id: form.employee_id.trim(),
+          full_name: form.full_name.trim(),
+          email: form.email.trim(),
           password: form.password,
           role: form.role,
-          department: form.department || undefined,
-          designation: form.designation || undefined,
-          phone: form.phone || undefined,
-          state: form.state || undefined,
-          work_location: form.work_location || undefined,
+          department: form.department.trim() || undefined,
+          designation: form.designation.trim() || undefined,
+          phone: form.phone.trim() || undefined,
+          state: form.state.trim() || undefined,
+          work_location: form.work_location.trim() || undefined,
         });
       }
       onClose();
@@ -173,6 +173,7 @@ export function UserAccountModal({
                   onChange={(e) => updateField("employee_id", e.target.value)}
                   disabled={isEdit}
                   required={!isEdit}
+                  minLength={3}
                   placeholder="EXE002"
                 />
               </label>
@@ -323,6 +324,22 @@ export function UserAccountModal({
   );
 }
 
+function normalizeCreatePayload(payload: CreateUserPayload): CreateUserPayload {
+  return {
+    employee_id: payload.employee_id.trim(),
+    full_name: payload.full_name.trim(),
+    email: payload.email.trim().toLowerCase(),
+    password: payload.password,
+    role: payload.role,
+    department: payload.department?.trim() || undefined,
+    designation: payload.designation?.trim() || undefined,
+    phone: payload.phone?.trim() || undefined,
+    state: payload.state?.trim() || undefined,
+    work_location: payload.work_location?.trim() || undefined,
+    manager_id: payload.manager_id,
+  };
+}
+
 export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: (refresh: () => void) => void }) {
   const { user, accessToken } = useAuth();
   const [accounts, setAccounts] = useState<Executive[]>([]);
@@ -334,6 +351,7 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
   const [modalMode, setModalMode] = useState<"create" | "edit" | null>(null);
   const [editingAccount, setEditingAccount] = useState<Executive | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const canCreateAccount = user?.role === "super_admin" || user?.role === "manager";
   const canCreateManager = user?.role === "super_admin";
@@ -404,15 +422,40 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
   }, [portalAccounts, search, statusFilter, roleFilter]);
 
   async function handleCreate(payload: CreateUserPayload) {
-    if (!accessToken) return;
-    await api.createUser(accessToken, payload);
-    await loadAccounts();
+    if (!accessToken) {
+      throw new Error("Your session expired. Please sign in again.");
+    }
+    const normalized = normalizeCreatePayload(payload);
+    if (normalized.employee_id.length < 3) {
+      throw new Error("Employee ID must be at least 3 characters.");
+    }
+    if (normalized.password.length < 8) {
+      throw new Error("Password must be at least 8 characters.");
+    }
+    await api.createUser(accessToken, normalized);
+    setRoleFilter(normalized.role);
+    setSearch("");
+    setStatusFilter("all");
+    const response = await api.listExecutives(accessToken);
+    setAccounts(response.data ?? []);
+    setError(null);
+    setSuccessMessage(
+      `${normalized.full_name} (${normalized.role === "manager" ? "Manager" : "Executive"}) created successfully.`,
+    );
   }
 
   async function handleUpdate(payload: UpdateUserPayload) {
-    if (!accessToken || !editingAccount) return;
+    if (!accessToken) {
+      throw new Error("Your session expired. Please sign in again.");
+    }
+    if (!editingAccount) {
+      throw new Error("No account selected to update.");
+    }
     await api.updateUser(accessToken, editingAccount.id, payload);
-    await loadAccounts();
+    const response = await api.listExecutives(accessToken);
+    setAccounts(response.data ?? []);
+    setError(null);
+    setSuccessMessage(`${editingAccount.full_name} updated successfully.`);
   }
 
   async function handleDelete(account: Executive) {
@@ -430,6 +473,8 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
   function openCreate() {
     setEditingAccount(null);
     setModalMode("create");
+    setSuccessMessage(null);
+    setError(null);
   }
 
   function openEdit(account: Executive) {
@@ -461,6 +506,18 @@ export function ManageAccountsPage({ onRegisterRefresh }: { onRegisterRefresh?: 
           </button>
         )}
       </header>
+
+      {successMessage && (
+        <div className="alert alert-success manage-success" role="status">
+          {successMessage}
+        </div>
+      )}
+
+      {error && (
+        <div className="alert alert-error manage-error" role="alert">
+          {error}
+        </div>
+      )}
 
       <section className="stats-grid manage-stats">
         <article className="stat-card glass-card">

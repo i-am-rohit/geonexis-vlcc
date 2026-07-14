@@ -65,8 +65,8 @@ done
 perl -0pi -e 's/static let lanHost = \"[^\"]*\"/static let lanHost = \"'"${LAN_HOST}"'\"/' \
   "${ROOT}/ios/Networking/APIEndpoints.swift"
 
-perl -0pi -e 's/static let fallbackHosts = \\[[^\\]]*\\]/static let fallbackHosts = ['"${FALLBACK_SWIFT}"'
-    ]/' \
+perl -0pi -e 's/static let fallbackHosts = \\[[\\s\\S]*?\\]/static let fallbackHosts = ['"${FALLBACK_SWIFT}"'
+    ]/s' \
   "${ROOT}/ios/Networking/APIEndpoints.swift"
 
 cat > "${ROOT}/web/.env.local" <<EOF

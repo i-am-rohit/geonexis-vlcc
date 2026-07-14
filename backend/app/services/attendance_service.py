@@ -130,11 +130,20 @@ class AttendanceService:
         return str(relative_dir / destination.name).replace("\\", "/")
 
     def _verify_registered_face(self, user: User, selfie_bytes: bytes) -> None:
+        """First Start Work selfie enrolls the face; later Start/End Work selfies must match it."""
         if not user.face_embedding_path:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Face registration required before attendance",
+            try:
+                self.face_service.embedding_from_bytes(selfie_bytes)
+            except FaceRecognitionError as exc:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+            user.face_embedding_path = self.face_service.save_reference_image(
+                user.id, selfie_bytes, self.uploads_root
             )
+            self.db.add(user)
+            self.db.commit()
+            self.db.refresh(user)
+            return
+
         try:
             reference_bytes = self.face_service.load_reference_bytes(self.uploads_root, user.face_embedding_path)
             if not self.face_service.faces_match(reference_bytes, selfie_bytes):
@@ -144,27 +153,6 @@ class AttendanceService:
                 )
         except FaceRecognitionError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-    def _verify_checkout_face(self, checkin: CheckIn, checkout_bytes: bytes) -> None:
-        if not checkin.selfie_path:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Missing check-in selfie for verification",
-            )
-        try:
-            checkin_bytes = (self.uploads_root / checkin.selfie_path).read_bytes()
-            if not self.face_service.faces_match(checkin_bytes, checkout_bytes):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Check-out selfie does not match check-in selfie",
-                )
-        except FaceRecognitionError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-        except FileNotFoundError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Check-in selfie file missing for verification",
-            ) from exc
 
     def checkin(
         self,
@@ -232,7 +220,7 @@ class AttendanceService:
         if checkin.checkout_time is not None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Already checked out today")
 
-        self._verify_checkout_face(checkin, selfie_bytes)
+        self._verify_registered_face(user, selfie_bytes)
         selfie_path = self._save_selfie_bytes(selfie_bytes, filename=selfie_filename)
 
         checkin.checkout_time = now

@@ -20,7 +20,7 @@ class FaceRecognitionError(ValueError):
 class FaceRecognitionService:
     """Detect a frontal face and compare normalized grayscale embeddings."""
 
-    MATCH_THRESHOLD = 0.72
+    MATCH_THRESHOLD = 0.60
 
     def __init__(self) -> None:
         cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
@@ -33,9 +33,19 @@ class FaceRecognitionService:
             raise FaceRecognitionError("Invalid image data")
         return image
 
-    def _extract_face_vector(self, image: np.ndarray) -> np.ndarray:
+    def _prepare_gray(self, image: np.ndarray) -> np.ndarray:
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        faces = self._detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(80, 80))
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        return clahe.apply(gray)
+
+    def _extract_face_vector(self, image: np.ndarray) -> np.ndarray:
+        gray = self._prepare_gray(image)
+        faces = self._detector.detectMultiScale(
+            gray,
+            scaleFactor=1.08,
+            minNeighbors=4,
+            minSize=(72, 72),
+        )
         if len(faces) == 0:
             raise FaceRecognitionError("No face detected in selfie")
 
@@ -49,6 +59,25 @@ class FaceRecognitionService:
             raise FaceRecognitionError("Unable to process face")
         return vector / norm
 
+    def _embedding_variants(self, data: bytes) -> list[np.ndarray]:
+        image = self._load_image(data)
+        variants = [image, cv2.flip(image, 1)]
+        embeddings: list[np.ndarray] = []
+        errors: list[str] = []
+
+        for variant in variants:
+            try:
+                embeddings.append(self._extract_face_vector(variant))
+            except FaceRecognitionError as exc:
+                errors.append(str(exc))
+
+        if embeddings:
+            return embeddings
+
+        if errors:
+            raise FaceRecognitionError(errors[0])
+        raise FaceRecognitionError("No face detected in selfie")
+
     def embedding_from_bytes(self, data: bytes) -> np.ndarray:
         return self._extract_face_vector(self._load_image(data))
 
@@ -56,11 +85,17 @@ class FaceRecognitionService:
         return float(np.dot(left, right))
 
     def faces_match(self, reference: bytes, candidate: bytes) -> bool:
-        reference_vector = self.embedding_from_bytes(reference)
-        candidate_vector = self.embedding_from_bytes(candidate)
-        score = self.similarity(reference_vector, candidate_vector)
-        logger.info("face.match", score=round(score, 4), matched=score >= self.MATCH_THRESHOLD)
-        return score >= self.MATCH_THRESHOLD
+        reference_vectors = self._embedding_variants(reference)
+        candidate_vectors = self._embedding_variants(candidate)
+
+        best_score = max(
+            self.similarity(reference_vector, candidate_vector)
+            for reference_vector in reference_vectors
+            for candidate_vector in candidate_vectors
+        )
+        matched = best_score >= self.MATCH_THRESHOLD
+        logger.info("face.match", score=round(best_score, 4), matched=matched)
+        return matched
 
     def save_reference_image(self, user_id: UUID, image_bytes: bytes, uploads_root: Path) -> str:
         relative_dir = Path("faces")

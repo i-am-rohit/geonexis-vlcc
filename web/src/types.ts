@@ -39,7 +39,7 @@ export interface ManagerTeam {
 
 export interface UserActivityItem {
   id: string;
-  activity_type: "login" | "logout" | "check_in" | "check_out" | "location";
+  activity_type: "login" | "logout" | "check_in" | "check_out" | "location" | "meeting";
   place_name?: string | null;
   occurred_at: string;
   latitude?: number | null;

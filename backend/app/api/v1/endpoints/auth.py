@@ -97,6 +97,22 @@ async def update_my_profile(
     return auth_service.update_my_profile(user, payload.full_name, payload.phone)
 
 
+@router.post("/verify-face", response_model=UserProfileResponse)
+async def verify_face(
+    selfie: UploadFile = File(...),
+    user: User = Depends(RequireExecutive),
+    auth_service: AuthenticationService = Depends(get_authentication_service),
+    face_service: FaceRecognitionService = Depends(get_face_recognition_service),
+) -> UserProfileResponse:
+    settings = get_settings()
+    return await auth_service.verify_face(
+        user,
+        selfie,
+        uploads_root=settings.uploads_path,
+        face_service=face_service,
+    )
+
+
 @router.post("/enroll-face", response_model=UserProfileResponse)
 async def enroll_face(
     selfie: UploadFile = File(...),

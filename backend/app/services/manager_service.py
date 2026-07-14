@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.password import hash_password
-from app.models.entities import User
+from app.models.entities import AttendanceLocationPoint, CheckIn, User, UserActivity
 from app.repositories.executive_assignment_repository import ExecutiveAssignmentRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import (
@@ -24,7 +25,7 @@ from app.schemas.user import (
     UserTrackResponse,
 )
 from app.services.activity_tracking_service import ActivityTrackingService
-from app.utils.enums import ActivityType, UserRole
+from app.utils.enums import ActivityType, LocationPointSource, UserRole
 
 
 class ManagerService:
@@ -630,6 +631,193 @@ class ManagerService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No active check-in to close")
 
         self.activity_tracking.close_open_checkin(target)
+        refreshed = self.user_repository.get_by_id_with_manager(target.id) or target
+        return self._to_executive_response(refreshed)
+
+    def _assert_can_reset_daily_session(self, actor: User, user_id: UUID, *, on_date: date) -> User:
+        today = datetime.now(timezone.utc).date()
+        if on_date != today:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Only today's login/logout can be reset",
+            )
+
+        target = self.user_repository.get_by_id_with_manager(user_id)
+        if not target or target.is_deleted:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+        if target.role != UserRole.EXECUTIVE.value:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Login/logout reset is only available for executives",
+            )
+
+        if actor.role == UserRole.MANAGER.value:
+            if not self._is_executive_assigned_to_manager(target.id, actor.id):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Managers can only reset sessions for their own executives",
+                )
+        elif actor.role != UserRole.SUPER_ADMIN.value:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient role")
+
+        return target
+
+    @staticmethod
+    def _day_bounds(on_date: date) -> tuple[datetime, datetime]:
+        day_start = datetime.combine(on_date, datetime.min.time(), tzinfo=timezone.utc)
+        return day_start, day_start + timedelta(days=1)
+
+    def clear_daily_login(self, actor: User, user_id: UUID, *, on_date: date) -> ExecutiveResponse:
+        """Remove today's mistaken field check-in (Start Work) so the executive can begin again."""
+        target = self._assert_can_reset_daily_session(actor, user_id, on_date=on_date)
+        day_start, day_end = self._day_bounds(on_date)
+
+        checkins = list(
+            self.db.scalars(
+                select(CheckIn).where(
+                    CheckIn.executive_id == target.id,
+                    CheckIn.checkin_time >= day_start,
+                    CheckIn.checkin_time < day_end,
+                )
+            ).all()
+        )
+        if not checkins:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No login recorded for today",
+            )
+
+        checkin_ids = [checkin.id for checkin in checkins]
+        self.db.execute(
+            delete(AttendanceLocationPoint).where(AttendanceLocationPoint.checkin_id.in_(checkin_ids))
+        )
+        for checkin in checkins:
+            self.db.delete(checkin)
+
+        login_types = {
+            ActivityType.LOGIN.value,
+            ActivityType.CHECK_IN.value,
+            ActivityType.LOCATION.value,
+        }
+        self.db.execute(
+            delete(UserActivity).where(
+                UserActivity.user_id == target.id,
+                UserActivity.occurred_at >= day_start,
+                UserActivity.occurred_at < day_end,
+                UserActivity.activity_type.in_(login_types),
+            )
+        )
+
+        if target.last_login and day_start <= target.last_login < day_end:
+            target.last_login = None
+
+        self.db.add(target)
+        self.db.commit()
+        refreshed = self.user_repository.get_by_id_with_manager(target.id) or target
+        return self._to_executive_response(refreshed)
+
+    def clear_daily_logout(self, actor: User, user_id: UUID, *, on_date: date) -> ExecutiveResponse:
+        """Remove today's mistaken field check-out (End Work) while keeping the check-in."""
+        target = self._assert_can_reset_daily_session(actor, user_id, on_date=on_date)
+        day_start, day_end = self._day_bounds(on_date)
+
+        checkin = self.db.scalar(
+            select(CheckIn).where(
+                CheckIn.executive_id == target.id,
+                CheckIn.checkin_time >= day_start,
+                CheckIn.checkin_time < day_end,
+            )
+        )
+        if not checkin:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No login recorded for today",
+            )
+        if checkin.checkout_time is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No logout recorded for today",
+            )
+
+        self.db.execute(
+            delete(AttendanceLocationPoint).where(
+                AttendanceLocationPoint.checkin_id == checkin.id,
+                AttendanceLocationPoint.source == LocationPointSource.CHECK_OUT.value,
+            )
+        )
+
+        checkin.checkout_time = None
+        checkin.checkout_place = None
+        checkin.checkout_latitude = None
+        checkin.checkout_longitude = None
+        checkin.checkout_selfie_path = None
+        self.db.add(checkin)
+
+        logout_types = {ActivityType.LOGOUT.value, ActivityType.CHECK_OUT.value}
+        self.db.execute(
+            delete(UserActivity).where(
+                UserActivity.user_id == target.id,
+                UserActivity.occurred_at >= day_start,
+                UserActivity.occurred_at < day_end,
+                UserActivity.activity_type.in_(logout_types),
+            )
+        )
+
+        if target.last_logout and day_start <= target.last_logout < day_end:
+            target.last_logout = None
+
+        self.db.add(target)
+        self.db.commit()
+        refreshed = self.user_repository.get_by_id_with_manager(target.id) or target
+        return self._to_executive_response(refreshed)
+
+    def clear_daily_session(self, actor: User, user_id: UUID, *, on_date: date) -> ExecutiveResponse:
+        """Reset both today's login and logout (legacy combined action)."""
+        target = self._assert_can_reset_daily_session(actor, user_id, on_date=on_date)
+        day_start, day_end = self._day_bounds(on_date)
+        session_types = {
+            ActivityType.LOGIN.value,
+            ActivityType.LOGOUT.value,
+            ActivityType.CHECK_IN.value,
+            ActivityType.CHECK_OUT.value,
+            ActivityType.LOCATION.value,
+        }
+
+        checkins = list(
+            self.db.scalars(
+                select(CheckIn).where(
+                    CheckIn.executive_id == target.id,
+                    CheckIn.checkin_time >= day_start,
+                    CheckIn.checkin_time < day_end,
+                )
+            ).all()
+        )
+        checkin_ids = [checkin.id for checkin in checkins]
+        if checkin_ids:
+            self.db.execute(
+                delete(AttendanceLocationPoint).where(AttendanceLocationPoint.checkin_id.in_(checkin_ids))
+            )
+            for checkin in checkins:
+                self.db.delete(checkin)
+
+        self.db.execute(
+            delete(UserActivity).where(
+                UserActivity.user_id == target.id,
+                UserActivity.occurred_at >= day_start,
+                UserActivity.occurred_at < day_end,
+                UserActivity.activity_type.in_(session_types),
+            )
+        )
+
+        if target.last_login and day_start <= target.last_login < day_end:
+            target.last_login = None
+        if target.last_logout and day_start <= target.last_logout < day_end:
+            target.last_logout = None
+
+        self.db.add(target)
+        self.db.commit()
+
         refreshed = self.user_repository.get_by_id_with_manager(target.id) or target
         return self._to_executive_response(refreshed)
 

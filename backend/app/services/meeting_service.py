@@ -9,7 +9,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models.entities import Customer, Meeting, Summary, Transcript, User
+from app.models.entities import Customer, Meeting, Summary, Transcript, User, UserActivity
 from app.repositories.customer_repository import CustomerRepository
 from app.repositories.meeting_repository import MeetingRepository
 from app.repositories.transcript_repository import TranscriptRepository
@@ -27,6 +27,12 @@ from app.services.activity_tracking_service import ActivityTrackingService
 from app.services.ai_service import AIService
 from app.services.manager_service import ManagerService
 from app.utils.enums import ActivityType, MeetingStatus, UserRole
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+DEFAULT_MEETING_CUSTOMER_NAME = "Field Meeting"
+DEFAULT_MEETING_CUSTOMER_CODE_PREFIX = "WALKIN"
 
 
 class MeetingService:
@@ -140,13 +146,57 @@ class MeetingService:
         self.db.refresh(customer)
         return self._customer_to_response(customer)
 
+    def _default_meeting_customer(self, user: User) -> Customer:
+        code = f"{DEFAULT_MEETING_CUSTOMER_CODE_PREFIX}{str(user.id).replace('-', '')[:8].upper()}"
+        existing = self.customers.get_by_code(code)
+        if existing:
+            return existing
+
+        customer = Customer(
+            customer_code=code,
+            name=DEFAULT_MEETING_CUSTOMER_NAME,
+            assigned_executive_id=user.id,
+        )
+        self.db.add(customer)
+        self.db.flush()
+        return customer
+
+    def _abandon_stale_in_progress_meetings(self, user: User) -> None:
+        """Close orphaned in-progress meetings so a new session can start cleanly."""
+        stmt = select(Meeting).where(
+            Meeting.executive_id == user.id,
+            Meeting.status == MeetingStatus.IN_PROGRESS.value,
+        )
+        rows = list(self.db.scalars(stmt).all())
+        if not rows:
+            return
+
+        now = datetime.now(timezone.utc)
+        for meeting in rows:
+            meeting.end_time = now.time().replace(microsecond=0)
+            meeting.status = MeetingStatus.COMPLETED.value
+            if not meeting.transcript:
+                started = meeting.start_time.isoformat() if meeting.start_time else "unknown"
+                self.db.add(
+                    Transcript(
+                        meeting_id=meeting.id,
+                        transcript_text=f"[Meeting auto-closed — started {started} UTC, no transcript submitted]",
+                        language=None,
+                    )
+                )
+        self.db.flush()
+
     def start_meeting(self, user: User, payload: StartMeetingRequest) -> MeetingResponse:
         self._assert_executive(user)
-        customer = self.customers.get_by_id(payload.customer_id)
-        if not customer or customer.is_deleted:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
-        if customer.assigned_executive_id != user.id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Customer not assigned to you")
+        self._abandon_stale_in_progress_meetings(user)
+        if payload.customer_id is None:
+            customer = self._default_meeting_customer(user)
+        else:
+            customer = self.customers.get_by_id(payload.customer_id)
+            if not customer or customer.is_deleted:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
+            if customer.assigned_executive_id != user.id:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Customer not assigned to you")
 
         now = datetime.now(timezone.utc)
         meeting = Meeting(
@@ -187,13 +237,21 @@ class MeetingService:
         meeting.status = MeetingStatus.COMPLETED.value
         meeting.language = payload.language or meeting.language
 
+        transcript_text = payload.transcript_text.strip()
+        started_label = meeting.start_time.isoformat() if meeting.start_time else "unknown"
+        ended_label = meeting.end_time.isoformat() if meeting.end_time else now.time().replace(microsecond=0).isoformat()
+        header = f"Meeting start: {meeting.meeting_date.isoformat()} {started_label} UTC\nMeeting end: {meeting.meeting_date.isoformat()} {ended_label} UTC"
+        if not transcript_text:
+            transcript_text = "[No speech captured — meeting timestamps recorded]"
+        transcript_text = f"{header}\n\n{transcript_text}"
+
         if meeting.transcript:
-            meeting.transcript.transcript_text = payload.transcript_text.strip()
+            meeting.transcript.transcript_text = transcript_text
             meeting.transcript.language = payload.language
         else:
             transcript = Transcript(
                 meeting_id=meeting.id,
-                transcript_text=payload.transcript_text.strip(),
+                transcript_text=transcript_text,
                 language=payload.language,
             )
             self.db.add(transcript)
@@ -203,15 +261,49 @@ class MeetingService:
         self.db.commit()
 
         executive = self.users.get_by_id(user.id) or user
-        customer_name = meeting.customer.name if meeting.customer else "Customer"
+        customer_name = meeting.customer.name if meeting.customer else "Meeting"
         self.activity_tracking.record_activity(
             executive,
             ActivityType.MEETING,
-            place_name=f"Meeting notes: {customer_name}",
+            place_name=f"Meeting transcript: {customer_name}",
+            occurred_at=now,
         )
         self.db.commit()
 
         return self._to_response(self._load_meeting(meeting.id))
+
+    async def auto_generate_insights_on_complete(self, meeting_id: UUID, ai_service: AIService) -> None:
+        """Best-effort AI summary for managers after an executive ends a meeting."""
+        meeting = self._load_meeting(meeting_id)
+        if not meeting.transcript or meeting.summary:
+            return
+
+        try:
+            generated = await ai_service.generate_transcript_insights(
+                meeting.transcript.transcript_text,
+                language=meeting.transcript.language,
+            )
+        except Exception as exc:
+            logger.warning("meeting.auto_insights_failed", meeting_id=str(meeting_id), error=str(exc))
+            return
+
+        key_insights = generated.get("key_insights") or []
+        follow_up = generated.get("follow_up")
+        if key_insights:
+            insight_block = "KEY_INSIGHTS:\n" + "\n".join(f"- {item}" for item in key_insights)
+            follow_up = f"{follow_up}\n\n{insight_block}".strip() if follow_up else insight_block
+
+        action_items_payload = [{"text": item} for item in generated.get("action_items") or []]
+        summary_row = Summary(
+            meeting_id=meeting.id,
+            summary=generated.get("summary") or "Meeting completed.",
+            mom=generated.get("mom"),
+            action_items=action_items_payload or None,
+            sentiment=generated.get("sentiment"),
+            follow_up=follow_up,
+        )
+        self.db.add(summary_row)
+        self.db.commit()
 
     def list_my_meetings(self, user: User, *, limit: int = 20) -> MeetingListResponse:
         self._assert_executive(user)
@@ -282,6 +374,44 @@ class MeetingService:
             created_at=transcript.created_at,
         )
 
+    def delete_meeting_for_manager(self, actor: User, meeting_id: UUID) -> None:
+        """Remove a meeting, its transcript/insights, and matching manager activity."""
+        meeting = self._load_meeting(meeting_id)
+        self._assert_manager_can_view_meeting(actor, meeting)
+
+        executive_id = meeting.executive_id
+        meeting_date = meeting.meeting_date
+        customer_name = meeting.customer.name if meeting.customer else None
+
+        if meeting.summary:
+            self.db.delete(meeting.summary)
+        if meeting.transcript:
+            self.db.delete(meeting.transcript)
+
+        # Best-effort clean of timeline entry created on complete.
+        if meeting_date is not None:
+            day_start = datetime.combine(meeting_date, time.min, tzinfo=timezone.utc)
+            day_end = datetime.combine(meeting_date, time.max, tzinfo=timezone.utc)
+            activities = list(
+                self.db.scalars(
+                    select(UserActivity).where(
+                        UserActivity.user_id == executive_id,
+                        UserActivity.activity_type == ActivityType.MEETING.value,
+                        UserActivity.occurred_at >= day_start,
+                        UserActivity.occurred_at <= day_end,
+                    )
+                ).all()
+            )
+            for activity in activities:
+                if customer_name and activity.place_name and customer_name in activity.place_name:
+                    self.db.delete(activity)
+                elif not customer_name:
+                    self.db.delete(activity)
+
+        self.db.delete(meeting)
+        self.db.commit()
+        logger.info("meeting.deleted_by_manager", meeting_id=str(meeting_id), actor_id=str(actor.id))
+
     def _assert_manager_can_view_meeting(self, actor: User, meeting: Meeting) -> None:
         if actor.role not in {UserRole.MANAGER.value, UserRole.SUPER_ADMIN.value}:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient role")
@@ -349,10 +479,8 @@ class MeetingService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transcript not found")
 
         if meeting.summary and not refresh:
-            return MeetingInsightsResponse(
-                **self._summary_to_insights(meeting_id, meeting.summary, cached=True).model_dump(),
-                open_web_ui_url=ai_service.open_web_ui_url(),
-            )
+            cached = self._summary_to_insights(meeting_id, meeting.summary, cached=True)
+            return cached.model_copy(update={"open_web_ui_url": ai_service.open_web_ui_url()})
 
         if meeting.summary and refresh:
             self.db.delete(meeting.summary)
@@ -383,9 +511,10 @@ class MeetingService:
         self.db.refresh(summary_row)
 
         response = self._summary_to_insights(meeting_id, summary_row, cached=False)
-        return MeetingInsightsResponse(
-            **response.model_dump(),
-            model=generated.get("model"),
-            provider=generated.get("provider", "ollama"),
-            open_web_ui_url=ai_service.open_web_ui_url(),
+        return response.model_copy(
+            update={
+                "model": generated.get("model"),
+                "provider": generated.get("provider", "ollama"),
+                "open_web_ui_url": ai_service.open_web_ui_url(),
+            }
         )

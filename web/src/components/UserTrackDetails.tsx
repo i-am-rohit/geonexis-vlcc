@@ -15,6 +15,7 @@ function activityTone(type: string) {
   if (type === "login" || type === "check_in") return "activity-pill--in";
   if (type === "logout" || type === "check_out") return "activity-pill--out";
   if (type === "location") return "activity-pill--travel";
+  if (type === "meeting") return "activity-pill--in";
   return "";
 }
 
@@ -56,7 +57,13 @@ export function UserTrackDetails({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [closingCheckIn, setClosingCheckIn] = useState(false);
+  const [clearingLogin, setClearingLogin] = useState(false);
+  const [clearingLogout, setClearingLogout] = useState(false);
+  const [deletingMeeting, setDeletingMeeting] = useState(false);
   const [currentExecutive, setCurrentExecutive] = useState(executive);
+  const today = new Date().toISOString().slice(0, 10);
+  const isToday = filterDate === today;
+  const todayCheckin = track?.checkins[0];
 
   async function loadTrack(dateValue = filterDate) {
     setLoading(true);
@@ -80,16 +87,26 @@ export function UserTrackDetails({
     }
   }
 
-  async function openTranscript(meetingId: string) {
+  async function openTranscript(meetingId: string, status: string) {
     setSelectedMeetingId(meetingId);
     setLoadingTranscript(true);
     setSelectedTranscript(null);
     setInsights(null);
+    setError(null);
+    if (status !== "completed") {
+      setSelectedTranscript("Meeting is still in progress. Transcript will be available after the executive ends the meeting.");
+      setLoadingTranscript(false);
+      return;
+    }
     try {
       const response = await api.getMeetingTranscript(accessToken, meetingId);
       setSelectedTranscript(response.data.transcript_text);
     } catch (err) {
-      setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to load transcript");
+      if (err instanceof ApiError && err.status === 404) {
+        setSelectedTranscript("No transcript available for this meeting yet.");
+      } else {
+        setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to load transcript");
+      }
     } finally {
       setLoadingTranscript(false);
     }
@@ -107,6 +124,31 @@ export function UserTrackDetails({
       setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to generate insights");
     } finally {
       setLoadingInsights(false);
+    }
+  }
+
+  async function handleDeleteMeeting(meetingId: string) {
+    if (
+      !window.confirm(
+        "Delete this meeting transcript? This cannot be undone.",
+      )
+    ) {
+      return;
+    }
+    setDeletingMeeting(true);
+    setError(null);
+    try {
+      await api.deleteMeeting(accessToken, meetingId);
+      if (selectedMeetingId === meetingId) {
+        setSelectedMeetingId(null);
+        setSelectedTranscript(null);
+        setInsights(null);
+      }
+      await loadTrack(filterDate);
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to delete transcript");
+    } finally {
+      setDeletingMeeting(false);
     }
   }
 
@@ -132,6 +174,54 @@ export function UserTrackDetails({
     }
   }
 
+  async function handleClearLogin() {
+    if (!isToday || !todayCheckin?.checkin_time) return;
+    if (
+      !window.confirm(
+        `Reset today's login for ${currentExecutive.full_name}? They can start work again.`,
+      )
+    ) {
+      return;
+    }
+
+    setClearingLogin(true);
+    setError(null);
+    try {
+      const response = await api.clearDailyLogin(accessToken, currentExecutive.id, filterDate);
+      setCurrentExecutive(response.data);
+      await loadTrack(filterDate);
+      onExecutiveUpdated?.(response.data);
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to reset login");
+    } finally {
+      setClearingLogin(false);
+    }
+  }
+
+  async function handleClearLogout() {
+    if (!isToday || !todayCheckin?.checkout_time) return;
+    if (
+      !window.confirm(
+        `Reset today's logout for ${currentExecutive.full_name}? They will remain checked in.`,
+      )
+    ) {
+      return;
+    }
+
+    setClearingLogout(true);
+    setError(null);
+    try {
+      const response = await api.clearDailyLogout(accessToken, currentExecutive.id, filterDate);
+      setCurrentExecutive(response.data);
+      await loadTrack(filterDate);
+      onExecutiveUpdated?.(response.data);
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Failed to reset logout");
+    } finally {
+      setClearingLogout(false);
+    }
+  }
+
   const loginPlace =
     track?.checkins[0]?.checkin_place ??
     track?.activities.find((item) => item.activity_type === "check_in")?.place_name ??
@@ -146,7 +236,19 @@ export function UserTrackDetails({
       <div className="track-summary">
         <div className="track-stat">
           <span>Login Time</span>
-          <strong>{formatDateTime(track?.checkins[0]?.checkin_time)}</strong>
+          <div className="track-stat__value-row">
+            <strong>{formatDateTime(todayCheckin?.checkin_time)}</strong>
+            {isToday && todayCheckin?.checkin_time && (
+              <button
+                type="button"
+                className="ghost reset-session-btn"
+                disabled={clearingLogin}
+                onClick={() => void handleClearLogin()}
+              >
+                {clearingLogin ? "..." : "Reset login"}
+              </button>
+            )}
+          </div>
         </div>
         <div className="track-stat">
           <span>Login Place</span>
@@ -154,7 +256,19 @@ export function UserTrackDetails({
         </div>
         <div className="track-stat">
           <span>Logout Time</span>
-          <strong>{formatDateTime(track?.checkins[0]?.checkout_time)}</strong>
+          <div className="track-stat__value-row">
+            <strong>{formatDateTime(todayCheckin?.checkout_time)}</strong>
+            {isToday && todayCheckin?.checkout_time && (
+              <button
+                type="button"
+                className="ghost reset-session-btn"
+                disabled={clearingLogout}
+                onClick={() => void handleClearLogout()}
+              >
+                {clearingLogout ? "..." : "Reset logout"}
+              </button>
+            )}
+          </div>
         </div>
         <div className="track-stat">
           <span>Logout Place</span>
@@ -166,14 +280,6 @@ export function UserTrackDetails({
         <div className="track-stat">
           <span>Department</span>
           <strong>{currentExecutive.department ?? "—"}</strong>
-        </div>
-        <div className="track-stat">
-          <span>Last Login</span>
-          <strong>{formatDateTime(currentExecutive.last_login)}</strong>
-        </div>
-        <div className="track-stat">
-          <span>Last Logout</span>
-          <strong>{formatDateTime(currentExecutive.last_logout)}</strong>
         </div>
         <div className="track-stat track-stat--status">
           <span>Field Status</span>
@@ -287,13 +393,23 @@ export function UserTrackDetails({
                       </strong>
                       <span className="checkin-place">Status: {meeting.status}</span>
                     </div>
-                    <button
-                      type="button"
-                      className="ghost close-check-btn"
-                      onClick={() => void openTranscript(meeting.id)}
-                    >
-                      View transcript
-                    </button>
+                    <div className="checkin-item-actions">
+                      <button
+                        type="button"
+                        className="ghost close-check-btn"
+                        onClick={() => void openTranscript(meeting.id, meeting.status)}
+                      >
+                        {meeting.status === "completed" ? "View transcript" : "View status"}
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost reset-session-btn"
+                        disabled={deletingMeeting}
+                        onClick={() => void handleDeleteMeeting(meeting.id)}
+                      >
+                        {deletingMeeting && selectedMeetingId === meeting.id ? "Deleting..." : "Delete transcript"}
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -310,6 +426,14 @@ export function UserTrackDetails({
                       onClick={() => void loadInsights(selectedMeetingId, Boolean(insights))}
                     >
                       {loadingInsights ? "Analyzing..." : insights ? "Refresh Insights" : "Insights"}
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost reset-session-btn"
+                      disabled={deletingMeeting}
+                      onClick={() => void handleDeleteMeeting(selectedMeetingId)}
+                    >
+                      {deletingMeeting ? "Deleting..." : "Delete transcript"}
                     </button>
                     {insights?.open_web_ui_url && (
                       <a

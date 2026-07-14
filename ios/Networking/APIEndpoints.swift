@@ -8,7 +8,7 @@ enum APIEndpoints {
     /// Primary Mac LAN IP — updated by `scripts/sync-api-config.sh`.
     static let lanHost = "172.20.10.12"
 
-    /// Extra fallbacks when Bonjour is slow or blocked.
+    /// Extra fallbacks when Bonjour is slow or blocked / Mac changed networks.
     static let fallbackHosts = [
         "172.20.10.12",
     ]

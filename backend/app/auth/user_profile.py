@@ -22,9 +22,7 @@ def resolve_profile_photo_url(user: User, *, uploads_root: Path | None = None) -
 def user_to_profile_response(user: User, *, uploads_root: Path | None = None) -> UserProfileResponse:
     profile_photo_url = resolve_profile_photo_url(user, uploads_root=uploads_root)
 
-    needs_profile_setup = user.role == UserRole.EXECUTIVE.value and (
-        not user.face_embedding_path or not user.phone
-    )
+    needs_profile_setup = user.role == UserRole.EXECUTIVE.value and not user.phone
 
     return UserProfileResponse(
         id=user.id,

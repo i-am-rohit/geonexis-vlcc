@@ -8,6 +8,6 @@ enum DevCredentials {
     static let managerEmail = adminEmail
     static let managerPassword = adminPassword
 
-    static let executiveEmail = "executive@geonexis.local"
+    static let executiveEmail = "executive@vlccgroup.com"
     static let executivePassword = "Executive@123"
 }
